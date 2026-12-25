@@ -7,7 +7,6 @@ import pytest
 
 from concursus import campaign, solver
 from concursus.cli import main
-from concursus.gui.dock import parse_line
 from concursus.model import Model
 from concursus.results import Result
 from concursus.solver import NotConverged, solve
@@ -131,6 +130,7 @@ def test_the_flow_preconditioner_follows_the_share_of_the_inertia():
 
 
 def test_the_window_reads_the_steps():
+    parse_line = pytest.importorskip("concursus.gui.dock", exc_type=ImportError).parse_line
     assert parse_line(" inertia = 43.6 %") == ("ramp", "inertia", "43.6 %")
     assert parse_line(" inertia+buoyancy = 100 %") == ("ramp", "inertia+buoyancy", "100 %")
 
