@@ -1,0 +1,50 @@
+name: Microwave heating of a polymer slab in front of a metal wall
+notes: >
+  A plane microwave of 2.45 GHz falls on a 40 mm slab. An air gap separates the slab from a metal wall, which
+  sends the wave back, so a standing wave forms and the heat comes in stripes. The width of the gap moves the
+  stripes and changes how much the slab takes up: run the sweep to see it. The loss factor grows with
+  temperature, so hot places absorb more. The properties are typical of a rubbery polymer, not measurements.
+
+parameters:
+  I0: "10[kW/m^2]"
+  T_room: "25[degC]"
+  h_air: 10
+
+geometry:
+  template: layered_wall
+  params: {L1: "40[mm]", L2: "20[mm]", L3: 0}      # slab, air gap
+
+materials:
+  layer1: {k: 0.25, rho: 1150, cp: 1700, eps_r: 3.5, eps_loss: "0.15*exp((T - T_room)/80)"}
+  layer2: {eps_r: 1, eps_loss: 0}
+
+physics:
+  - type: waves
+    frequency: "2.45[GHz]"
+    boundaries:
+      left: {type: incident, I0: I0}
+      right: {type: conductor}
+  - type: heat
+    domains: [layer1]
+    Q: Q_wave
+    initial: {T: T_room}
+    boundaries:
+      left: {type: convection, h: h_air, T_ext: T_room}
+      interface1: {type: convection, h: h_air, T_ext: T_room}
+
+study: {type: transient, t_end: 300, n_out: 10}
+
+outputs:
+  T_hottest_C: {kind: max, expr: "T - 273.15", on: layer1}
+  T_mean_C: {kind: average, expr: "T - 273.15", on: layer1}
+  absorbed: {kind: integral, expr: Q_wave, on: layer1}
+  share_reflected: {kind: average, expr: wave_out, on: left}
+
+sweeps:
+  gap:
+    parameters: {L2: "0.005,0.015,0.025,0.035,0.045,0.055"}
+
+plots:
+  - {expr: "T - 273.15", file: temperature}
+  - {expr: Q_wave, file: heating}
+  - {kind: history, names: [T_hottest_C, T_mean_C], file: history}

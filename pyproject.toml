@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "concursus"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+description = "Coupled physics on parametric shapes, checked against known solutions"
+requires-python = ">=3.10"
+dependencies = ["ngsolve>=6.2.2504", "numpy", "scipy", "pyyaml", "ruamel.yaml>=0.18", "matplotlib", "meshio", "pillow", "pyamg>=5"]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.6", "pywin32; sys_platform == 'win32'"]
+gui3d = ["PySide6>=6.6", "pyvista>=0.44", "pyvistaqt>=0.11.2", "pywin32; sys_platform == 'win32'"]
+crosscheck = ["scikit-fem>=10"]
+dev = ["pytest", "pytest-qt", "scikit-fem>=10", "PySide6>=6.6"]
+
+[project.scripts]
+concursus = "concursus.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["concursus*"]
+
+[tool.setuptools.package-data]
+concursus = ["examples/*.yaml", "gui/*.png", "gui/*.ico", "gui/*.icns", "gui/*.c"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+out/
+*.vtu
+*.pvd
+*.bundle
+*.tar.gz

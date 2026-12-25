@@ -1,0 +1,27 @@
+name: Finned heat sink on a chip
+notes: >
+  Steady conduction from a heat-generating chip into an aluminium sink cooled by air. Try
+  `concursus sweep heat_sink --param n=4,6,8,10,12 --param Hf=10[mm]:30[mm]:3` to compare fin layouts.
+geometry:
+  template: finned_heat_sink
+  params: {W: "40[mm]", Hb: "5[mm]", n: 8, tf: "1.5[mm]", Hf: "20[mm]", Wc: "15[mm]", Hc: "1[mm]"}
+parameters:
+  P_chip: "20[W]"          # per 40 mm of depth
+  h_air: "35[W/(m^2*K)]"
+  depth: "40[mm]"
+thickness: depth
+materials:
+  sink: aluminum
+  chip: silicon
+physics:
+  - type: heat
+    per_domain:
+      chip: {Q: "P_chip/(Wc*Hc*depth)"}
+    boundaries:
+      surface: {type: convection, h: h_air, T_ext: "25[degC]"}
+outputs:
+  T_chip_max: {kind: max, expr: T, on: chip}
+  T_fin_tip: {kind: min, expr: T, on: sink}
+  heat_to_air: {kind: integral, expr: "h_air*(T-298.15)", on: surface}
+plots:
+  - {expr: T, levels: 10}

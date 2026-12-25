@@ -1,0 +1,60 @@
+name: Packed column of porous particles, with inlet and outlet spaces
+notes: >
+  The column of packed_column.yaml with real particles in the bed: the flow spreads from a narrow port,
+  passes the bed, and at every point of it the solute crosses the liquid film and diffuses into the pores.
+  Use it when the end spaces, the ports or an uneven bed matter; adsorption_column.yaml solves the
+  same uptake along the length only, in seconds. The end spaces can stand for glass wool or a frit:
+  give them their own permeability and eps. The adsorbent constants are illustrative.
+geometry:
+  template: packed_column
+  params: {R: "10[mm]", L: "40[mm]", Rin: "2[mm]", Hin: "3[mm]", Hout: "3[mm]"}
+parameters:
+  Q_flow: "1.2[mL/min]"
+  c_feed: "1.0"
+  d_p: "0.3[mm]"
+  eps_bed: 0.4
+  perm: "d_p^2*eps_bed^3/(150*(1-eps_bed)^2)"    # Kozeny-Carman
+mesh: {h: "2[mm]"}
+materials:
+  all: {rho: 1000, mu: 1.0e-3}
+physics:
+  - type: flow
+    inertia: false
+    per_domain:
+      bed: {permeability: perm}
+    boundaries:
+      inlet: {type: inlet, U_mean: "Q_flow/(pi*Rin^2)"}
+      outlet: {type: pressure}
+      wall: {type: wall}
+  - type: porous_bed
+    solute: c
+    particles_in: bed
+    eps: eps_bed
+    D_L: "2e-8"
+    R_p: d_p/2
+    rho_p: 800                                    # dry mass per volume of particle, kg/m3
+    eps_p: 0.6
+    D_p: "1.2e-10"
+    k_f: "1.5e-5"
+    isotherm: langmuir
+    qm: 0.02
+    b: 4
+    per_domain:
+      inlet_space: {eps: 1, D_L: "1e-9"}
+      outlet_space: {eps: 1, D_L: "1e-9"}
+    initial: {c: 0}
+    boundaries:
+      inlet: {type: inflow, c_in: c_feed}
+study:
+  steps:
+    - {type: stationary, physics: [flow]}
+    - {type: transient, physics: [porous_bed], t_end: "3[h]", n_out: 36, tol: 3.0e-4}
+outputs:
+  leaving_mol_s: {kind: inflow, expr: c, on: outlet}      # negative: it leaves
+  c_out: {kind: formula, expr: "-leaving_mol_s/Q_flow"}   # flow-weighted outlet concentration
+  held_mol: {kind: integral, expr: held_c}
+  pressure_drop_Pa: {kind: average, expr: p, on: inlet}
+plots:
+  - {kind: history, names: [c_out], file: breakthrough}
+  - {expr: c, animate: true, file: front}
+  - {expr: q_c, file: loading}

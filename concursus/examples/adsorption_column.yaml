@@ -1,0 +1,66 @@
+name: Adsorption column of porous particles, from lab numbers
+notes: >
+  A fixed bed in steady flow, along its length only, so it solves in seconds. Type in what is known at
+  the bench (column, dry mass, flow, particle size, feed) and the rest follows: bed void fraction,
+  contact time, film coefficient (Wilson and Geankoplis 1966) and dispersion (Chung and Wen 1968).
+  The solute crosses the liquid film, then diffuses into the pores of every particle. Amounts are in
+  mol; with g everywhere instead of mol nothing else changes. The adsorbent constants are
+  illustrative: fit your own with `concursus isotherm data.csv --into model.yaml`.
+geometry:
+  template: line
+  params: {L: L_bed, area: "pi*D_col^2/4"}
+parameters:
+  # measured at the bench
+  D_col: "10[mm]"
+  L_bed: "50[mm]"
+  m_dry: "1.8[g]"
+  Q_flow: "2[mL/min]"
+  d_p: "0.3[mm]"
+  c_feed: "0.5"                                   # mol/m3
+  # the adsorbent and the solute
+  rho_part: "800"                                 # dry mass per volume of particle, kg/m3
+  eps_part: "0.6"
+  tortuosity: "3"
+  D_liq: "6e-10"                                  # m2/s, in free liquid
+  D_surf: "0"                                     # m2/s, along the pore walls
+  rho_liq: "998"
+  mu_liq: "1.0e-3"
+  # worked out from the above
+  A_col: "pi*D_col^2/4"
+  V_bed: "A_col*L_bed"
+  u_sup: "Q_flow/A_col"
+  eps_bed: "1 - m_dry/(rho_part*V_bed)"
+  Re_p: "rho_liq*u_sup*d_p/mu_liq"
+  Sc: "mu_liq/(rho_liq*D_liq)"
+  k_film: "1.09/eps_bed*(Re_p*Sc)^(1/3)*D_liq/d_p"           # for Re_p from 0.0016 to 55
+  D_ax: "u_sup*d_p/(0.2 + 0.011*Re_p^0.48)"                  # an estimate; the source paper itself was not checked
+mesh: {h: "0.5[mm]"}
+physics:
+  - type: porous_bed
+    solute: c
+    velocity: [u_sup]
+    eps: eps_bed
+    D_L: D_ax
+    R_p: d_p/2
+    rho_p: rho_part
+    eps_p: eps_part
+    D_p: "eps_part*D_liq/tortuosity"
+    D_s: D_surf
+    k_f: k_film
+    isotherm: langmuir
+    qm: 0.4                                       # mol/kg
+    b: 8                                          # m3/mol
+    initial: {c: 0}
+    boundaries:
+      left: {type: inflow, c_in: c_feed}
+study: {type: transient, t_end: "20[h]", n_out: 40}
+outputs:
+  c_out: {kind: point, expr: c, at: [L_bed]}
+  breakthrough: {kind: formula, expr: "c_out/c_feed"}
+  bed_volumes: {kind: formula, expr: "Q_flow*t/V_bed"}
+  EBCT_min: {kind: formula, expr: "V_bed/Q_flow/60"}
+  loading: {kind: average, expr: q_c}
+  capacity_at_feed: {kind: point, expr: qstar_c, at: [0]}
+plots:
+  - {kind: history, names: [breakthrough], file: breakthrough}
+  - {expr: c, animate: true, file: front}

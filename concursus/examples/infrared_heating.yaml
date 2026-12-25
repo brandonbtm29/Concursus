@@ -1,0 +1,77 @@
+name: Infrared lamps heating a plastic sheet
+notes: >
+  Five tungsten lamps under a polished reflector heat a 2 mm sheet from above for 60 seconds. The model is the
+  right half of the arrangement, seen along the lamps, and a mirror plane at x = 0 stands for the other half.
+  Lamps, reflector and sheet exchange radiation in two wavelength bands, because the hot filaments shine mostly
+  below 2.5 um, where this sheet absorbs less than it does at longer waves. What is not another surface is the room at
+  T_room. The filaments get a fixed electrical power and find their own temperature. The properties are typical
+  values, not measurements. The sheet is taken as opaque: all radiation stops at its surface.
+
+parameters:
+  P_lamp: "1500[W/m]"
+  gap: "80[mm]"
+  T_room: "25[degC]"
+  h_air: 8
+
+geometry:
+  dim: 2
+  shapes:
+    - {kind: rectangle, x: 0, y: "-2[mm]", w: "150[mm]", h: "2[mm]", domain: sheet}
+    - {kind: rectangle, x: 0, y: "gap+30[mm]", w: "160[mm]", h: "2[mm]", domain: reflector}
+    - {kind: circle, x: 0, y: gap, r: "1.5[mm]", domain: lamps, boundary: lamp}
+    - {kind: circle, x: "60[mm]", y: gap, r: "1.5[mm]", domain: lamps, boundary: lamp,
+       repeat: {nx: 2, dx: "60[mm]"}}
+    - {kind: rectangle, x: "-10[mm]", y: "gap-5[mm]", w: "10[mm]", h: "10[mm]", op: cut}
+  select:
+    lit: "abs(y) < 1e-6"
+    underside: "abs(y + 2[mm]) < 1e-6"
+    mirror: "abs(y - gap - 30[mm]) < 1e-6"
+
+mesh: {h: "4[mm]", refine: {sheet: "1[mm]", lamps: "0.5[mm]"}}
+
+materials:
+  sheet: {k: 0.25, rho: 1200, cp: 1500}
+  reflector: aluminum
+  lamps: {k: 100, rho: 19300, cp: 170}
+
+physics:
+  - type: heat
+    initial: {T: T_room}
+    per_domain:
+      lamps: {Q: "P_lamp/(pi*(1.5[mm])^2)"}
+    boundaries:
+      lit: {type: convection, h: h_air, T_ext: T_room}
+      underside: {type: convection, h: h_air, T_ext: T_room}
+  - type: surface_radiation
+    tag: short
+    below: "2.5[um]"
+    T_amb: T_room
+    mirror_x: 0
+    boundaries:
+      lamp: {type: surface, emissivity: 0.35}
+      mirror: {type: surface, emissivity: 0.08}
+      lit: {type: surface, emissivity: 0.7}
+  - type: surface_radiation
+    tag: long
+    above: "2.5[um]"
+    T_amb: T_room
+    mirror_x: 0
+    boundaries:
+      lamp: {type: surface, emissivity: 0.2}
+      mirror: {type: surface, emissivity: 0.05}
+      lit: {type: surface, emissivity: 0.93}
+
+study: {type: transient, t_end: 60, n_out: 12}
+
+outputs:
+  T_centre: {kind: point, expr: T, at: [0.0, 0.0]}
+  T_edge: {kind: point, expr: T, at: ["140[mm]", 0.0]}
+  T_back: {kind: point, expr: T, at: [0.0, "-2[mm]"]}
+  T_filament: {kind: average, expr: T, on: lamps}
+  to_sheet: {kind: integral, expr: "-q_rad_short - q_rad_long", on: lit}
+  lamp_power: {kind: integral, expr: "P_lamp/(pi*(1.5[mm])^2)", on: lamps}
+  share_on_sheet: {kind: formula, expr: "to_sheet/lamp_power"}
+
+plots:
+  - {expr: T}
+  - {kind: history}

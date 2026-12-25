@@ -1,0 +1,50 @@
+name: Laser light in a turbid slab (beam, diffuse light and heat)
+notes: >
+  A near-infrared beam enters a 10 mm slab that scatters much more than it absorbs, like soft tissue
+  or a filled resin. The beam module carries the light that has not yet been scattered; what is
+  scattered out of the beam becomes the source of the diffuse light, which the P1 approximation
+  spreads through the slab. Both heat the slab, which is cooled by air on both faces. Solved through
+  the thickness (1D), so the numbers are for a wide beam. The optical properties are round numbers
+  of the right order for soft tissue near 800 nm, not measurements. The front face has the
+  refractive index step of water against air (A_surf). Expect the total fluence rate just below
+  the surface to be several times the beam's own irradiance: that build-up is what scattering does.
+  The diffuse part is least accurate within a transport length (about 1 mm here) of the lit face.
+geometry:
+  template: line
+  params: {L: "10[mm]"}
+parameters:
+  I_beam: "2000[W/m^2]"
+  h_air: "10[W/(m^2*K)]"
+  T_air: "25[degC]"
+  A_surf: 2.52             # boundary factor for water against air, (1+R)/(1-R) with R = 0.431
+mesh: {h: "0.1[mm]"}
+T_ref: "25[degC]"
+materials:
+  domain: {k: 0.5, rho: 1050, cp: 3600, mu_a: 20, mu_s: 1000}    # mu_s is the reduced scattering coefficient
+physics:
+  - type: beam
+    I0: I_beam
+    direction: 1
+    reflectance: 0.02
+    scattering: mat.mu_s
+  - type: diffuse_light
+    source: "mat.mu_s*I"
+    boundaries:
+      left: {type: surface, A: A_surf}
+      right: {type: surface, A: A_surf}
+  - type: heat
+    Q: "Q_light + Q_rad"
+    boundaries:
+      left: {type: convection, h: h_air, T_ext: T_air}
+      right: {type: convection, h: h_air, T_ext: T_air}
+outputs:
+  fluence_peak: {kind: max, expr: "G + I"}                 # W/m2, beam plus diffuse light
+  fluence_over_beam: {kind: formula, expr: "fluence_peak/I_beam"}
+  absorbed: {kind: integral, expr: "Q_light + Q_rad"}      # W per m2 of face
+  back_out: {kind: integral, expr: "G/(2*A_surf)", on: left}   # diffuse light leaving the lit face, W/m2
+  diffuse_reflectance: {kind: formula, expr: "back_out/I_beam"}
+  T_max_C: {kind: max, expr: "T - 273.15"}
+plots:
+  - {expr: "G + I", file: fluence}
+  - {expr: I, file: beam}
+  - {expr: "T - 273.15", file: temperature}

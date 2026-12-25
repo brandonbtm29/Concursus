@@ -1,0 +1,32 @@
+name: Hot water in an insulated pipe
+notes: >
+  Water at 380 K flows through a pipe whose wall is insulation; the outside is held at room
+  temperature. Flow and heat are solved together, and the water's density, viscosity and
+  conductivity follow its temperature.
+geometry:
+  template: pipe_with_wall
+  params: {R: "10[mm]", tw: "15[mm]", L: "0.6"}
+parameters:
+  U_in: "0.01[m/s]"
+T_ref: 380
+materials:
+  fluid: water
+  wall: {k: 0.04, rho: 100, cp: 840}       # glass-fibre blanket, nominal
+physics:
+  - type: flow
+    domains: [fluid]
+    boundaries:
+      inlet: {type: inlet, U_mean: U_in}
+      outlet: {type: pressure}
+      interface: {type: wall}
+  - type: heat
+    boundaries:
+      inlet: {type: temperature, T: 380}
+      outside: {type: temperature, T: 298}
+outputs:
+  heat_loss_W: {kind: inflow, expr: T, on: outside}
+  T_out_mean: {kind: average, expr: T, on: outlet}
+  pressure_drop_Pa: {kind: average, expr: p, on: inlet}
+plots:
+  - {expr: T, levels: 12}
+  - {expr: w, file: velocity}

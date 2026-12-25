@@ -1,0 +1,45 @@
+name: Cure of a composite laminate in an oven
+notes: >
+  A resin laminate on an aluminium tool plate, heated by oven air that follows a ramp-and-hold
+  cycle. The cure reaction releases heat, so the middle of a thick laminate can overshoot the oven
+  temperature. In the manner of Anandan et al. (2018), but with a generic autocatalytic
+  rate law and illustrative constants, not the paper's fitted kinetics.
+geometry:
+  template: bilayer_beam
+  params: {L: "150[mm]", h1: "10[mm]", h2: "20[mm]"}
+parameters:
+  h_oven: "60[W/(m^2*K)]"
+  T_oven: "273.15 + pw(t, 0,20, 1800,60, 5400,60, 7800,130, 22200,130, 25200,20)"
+  A1: "7e4"
+  Ea: "6.5e4"
+  Hr: "5.3e5"          # J/kg of laminate... times resin fraction below
+  resin: 0.35
+T_ref: "20[degC]"
+mesh: {h: "5[mm]"}
+materials:
+  bottom_layer: {k: 140, rho: 2700, cp: 900}          # tool plate
+  top_layer: {k: 0.7, rho: 1590, cp: 1260}            # laminate, through-thickness conductivity
+physics:
+  - type: state
+    domains: [top_layer]
+    field: cure
+    rate: "A1*exp(-Ea/(R_gas*T))*(0.03+cure)^0.6*max(1-cure,0)^1.4"
+    initial: {cure: 0}
+  - type: heat
+    per_domain:
+      top_layer: {Q: "mat.rho*resin*Hr*rate_cure"}
+    boundaries:
+      top: {type: convection, h: h_oven, T_ext: T_oven}
+      bottom: {type: convection, h: h_oven, T_ext: T_oven}
+      left: {type: convection, h: h_oven, T_ext: T_oven}
+      right: {type: convection, h: h_oven, T_ext: T_oven}
+study: {type: transient, t_end: "7[h]", n_out: 42, dt_max: "5[min]"}
+outputs:
+  T_centre_C: {kind: point, expr: "T-273.15", at: ["75[mm]", "20[mm]"]}
+  T_oven_C: {kind: point, expr: "T_oven-273.15", at: ["75[mm]", "20[mm]"]}
+  cure_centre: {kind: point, expr: cure, at: ["75[mm]", "20[mm]"]}
+  cure_min: {kind: min, expr: cure, on: top_layer}
+plots:
+  - {kind: history, names: [T_centre_C, T_oven_C], file: temperatures}
+  - {kind: history, names: [cure_centre, cure_min], file: cure}
+  - {expr: T, animate: true, file: temperature}

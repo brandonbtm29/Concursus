@@ -1,0 +1,83 @@
+name: UV cure of a clear acrylate coating
+notes: >
+  A 100 micrometre clear coat on a polycarbonate sheet under a 395 nm UV LED lamp, solved through
+  the thickness (1D). Four things happen together. The light is absorbed by the photo-initiator
+  (Beer-Lambert). Each absorbed photon can split an initiator molecule, so the initiator bleaches
+  and the light reaches deeper with time. The cure rate follows the square root of the rate at
+  which radicals are made, as for a steady radical concentration with termination in pairs. The
+  heat of reaction and the absorbed light warm the coating, which loses heat to the sheet and the
+  air, and a warmer coating cures a little faster.
+  The values are illustrative, of the size found in handbooks and not measured on any resin:
+  an acylphosphine oxide initiator at 2 percent by weight (about 63 mol/m3), molar absorptivity
+  400 L/(mol cm) in base 10 at 395 nm (92 m2/mol in base e), quantum yield 0.55; 4 mol of acrylate
+  double bonds per kg at about 85 kJ/mol gives 340 kJ/kg; kcure stands for kp/sqrt(2 kt).
+  The sheet is clear, so light that passes the coating is lost. The sheet is drawn as two layers
+  only because the template has three.
+  t95 is a clock that stops where the cure passes 95 percent, so its value at a depth is the time
+  that depth took to cure (or the whole run if it never got there).
+  If something else in the coating absorbs as well, `photons` counts those photons too: then write
+  the initiator's own share, eps*c*photon_flux, in the two rates.
+  Nothing here has been compared with an outside answer: the numbers show the mechanics, not a
+  real coating. Try `concursus sweep uv_cure_coating --param I_lamp=500,1000,2000,4000`.
+geometry:
+  template: layered_wall
+  params: {L1: "100[um]", L2: "0.4[mm]", L3: "0.6[mm]"}
+parameters:
+  I_lamp: "2000[W/m^2]"        # 0.2 W/cm2 at the coating
+  t_lamp: "4[s]"               # the lamp is on this long, then fades out over 0.2 s
+  eps: 92                      # m2/mol, base e
+  c_PI: "63[mol/m^3]"
+  phi: 0.55                    # initiator molecules split per absorbed photon
+  kcure: 0.3                   # (m3/(mol s))^0.5
+  Ea: "15[kJ/mol]"
+  Hr: "340[kJ/kg]"
+  T0: "25[degC]"
+  h_air: "20[W/(m^2*K)]"
+T_ref: "25[degC]"
+mesh: {h: "50[um]", refine: {layer1: "4[um]"}}
+materials:
+  layer1: {k: 0.2, rho: 1100, cp: 1800}        # acrylate coating
+  layer2: {k: 0.2, rho: 1200, cp: 1250}        # polycarbonate
+  layer3: {k: 0.2, rho: 1200, cp: 1250}
+physics:
+  - type: beam
+    domains: [layer1]
+    direction: 1
+    I0: "I_lamp*pw(t, 0, 1, t_lamp, 1, t_lamp+0.2, 0)"
+    absorption: "eps*c"
+    wavelength: "395[nm]"
+  - type: state
+    name: initiator
+    domains: [layer1]
+    field: c
+    rate: "-phi*photons"
+    initial: {c: c_PI}
+  - type: state
+    name: cure
+    domains: [layer1]
+    field: a
+    # the 1e-9 keeps the square root's slope finite once the lamp is off and photons is exactly zero
+    rate: "kcure*exp(-Ea/R_gas*(1/T-1/T0))*sqrt(phi*max(photons, 0) + 1e-9)*(1-a)"
+  - type: state
+    name: clock
+    domains: [layer1]
+    field: t95
+    rate: "smoothstep(0.95-a, 0.005)"      # a sharp step(0.95-a) gives the same time but five times the steps
+  - type: heat
+    per_domain:
+      layer1: {Q: "Q_light + mat.rho*Hr*rate_a"}
+    boundaries:
+      left: {type: convection, h: h_air, T_ext: T0}
+      right: {type: convection, h: h_air, T_ext: T0}
+study: {type: transient, t_end: "8[s]", n_out: 40, dt_max: "0.05[s]", tol: 1.0e-4}
+outputs:
+  cure_top: {kind: point, expr: a, at: [0]}
+  cure_bottom: {kind: point, expr: a, at: ["99[um]"]}
+  initiator_left: {kind: average, expr: "c/c_PI", on: layer1}
+  T_max_C: {kind: max, expr: "T-273.15"}
+  time_to_cure_bottom_s: {kind: point, expr: t95, at: ["99[um]"]}
+  light_absorbed_W_m2: {kind: integral, expr: P_abs, on: layer1}
+  light_through_W_m2: {kind: point, expr: I, at: ["99.9[um]"]}
+plots:
+  - {kind: history, names: [cure_top, cure_bottom, initiator_left], file: cure}
+  - {kind: history, names: [T_max_C], file: temperature}

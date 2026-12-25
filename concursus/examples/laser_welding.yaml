@@ -1,0 +1,48 @@
+name: Laser transmission welding of a clear sheet to a black one
+notes: >
+  A near-infrared laser line passes through a clear polymer sheet, which absorbs a little of it, and
+  is stopped by the black sheet underneath. The black sheet takes the light up within a few
+  micrometres, so its surface is given to the beam as an opaque boundary: what arrives there becomes
+  heat at the joint. The beam heats the model directly (heats: true), so the energy is right without
+  a mesh that resolves those few micrometres. A cross-section of the seam in 2D, per metre of seam,
+  with the laser on for half a second.
+  The values are round numbers of the right order for polycarbonate and not a real process. The
+  sheets are taken to be in perfect contact, nothing melts or flows, and light scattering in the clear
+  sheet is left out. Nothing here has been compared with an outside answer.
+geometry:
+  dim: 2
+  params: {W: "12[mm]", H1: "2[mm]", H2: "2[mm]"}
+  shapes:
+    - {kind: rectangle, x: "-W/2", y: 0, w: W, h: H1, domain: clear}
+    - {kind: rectangle, x: "-W/2", y: "-H2", w: W, h: H2, domain: black}
+parameters:
+  P_line: "2000[W/m]"          # laser power per metre of seam
+  w0: "1.5[mm]"                # 1/e2 half width of the line
+  t_on: "0.5[s]"
+  T0: "25[degC]"
+T_ref: "25[degC]"
+mesh: {h: "0.6[mm]", refine: {interface: "0.15[mm]"}}
+materials:
+  clear: {k: 0.2, rho: 1200, cp: 1300, mu_a: 50}
+  black: {k: 0.22, rho: 1200, cp: 1300}
+physics:
+  - type: beam
+    domains: [clear]
+    direction: [0, -1]
+    I0: "P_line/w0*sqrt(2/pi)*exp(-2*(x/w0)^2)*pw(t, 0, 0, 0.02, 1, t_on, 1, t_on+0.02, 0)"
+    reflectance: 0.05
+    heats: true
+    boundaries:
+      interface: {type: opaque, absorptivity: 0.95}
+  - type: heat
+    boundaries:
+      top: {type: convection, h: 20, T_ext: T0}
+      bottom: {type: convection, h: 20, T_ext: T0}
+study: {type: transient, t_end: "2[s]", n_out: 20, dt_max: "0.05[s]"}
+outputs:
+  joint_max_C: {kind: max, expr: "T-273.15", on: interface}
+  joint_middle_C: {kind: point, expr: "T-273.15", at: [0, 0]}
+  heat_stored_J_per_m: {kind: integral, expr: "mat.rho*mat.cp*(T-T0)"}
+plots:
+  - {expr: "T-273.15", file: temperature}
+  - {kind: history, names: [joint_middle_C], file: joint}

@@ -1,0 +1,38 @@
+name: Antibody binding in a tumour
+notes: >
+  An antibody diffuses from the surrounding tissue into a spherical tumour and binds reversibly to
+  antigen there. The question is when the bound complex peaks. The constants
+  are illustrative. The tumour is the core and the tissue is the coating of the "coated sphere" shape.
+geometry:
+  template: coated_sphere
+  params: {R: "2[mm]", tc: "3[mm]"}
+parameters:
+  kon: "1e2"            # m3/(mol s)
+  koff: "1e-4[1/s]"
+  Ag0: "1e-4"           # mol/m3 of antigen in the tumour
+  c_blood: "1e-4"
+  t_half: "12[h]"       # the antibody clears from the blood
+materials: {}
+physics:
+  - type: species
+    velocity: none
+    species:
+      Ab: {D: "5e-11", R: "0"}
+      Cx: {D: "1e-16", R: "0"}
+    per_domain:
+      core:
+        Ab: {R: "-(kon*Ab*(Ag0-Cx)-koff*Cx)"}
+        Cx: {R: "kon*Ab*(Ag0-Cx)-koff*Cx"}
+    initial: {Ab: 0, Cx: 0}
+    boundaries:
+      surface: {type: concentration, species: Ab, c: "c_blood*exp(-0.693*t/t_half)"}
+study:
+  type: transient
+  t_end: "72[h]"
+  n_out: 24
+outputs:
+  complex_in_tumour: {kind: average, expr: Cx, on: core}
+  antibody_in_tumour: {kind: average, expr: Ab, on: core}
+plots:
+  - {kind: history, file: history}
+  - {expr: Cx, animate: true, file: complex}

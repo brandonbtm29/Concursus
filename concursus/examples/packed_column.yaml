@@ -1,0 +1,59 @@
+name: Adsorption column with inlet and outlet spaces
+notes: >
+  A small packed column drawn with its real end spaces and narrow ports, so the flow has to spread
+  before it reaches the bed. Flow (Brinkman in the bed) is solved first, then the breakthrough of a
+  solute with Langmuir uptake. The outlet curve can be compared with a plug-flow estimate. The
+  adsorbent constants are illustrative.
+geometry:
+  template: packed_column
+  params: {R: "10[mm]", L: "40[mm]", Rin: "2[mm]", Hin: "3[mm]", Hout: "3[mm]"}
+parameters:
+  Q_flow: "1.2[mL/min]"
+  c_feed: "1.0"
+  eps_bed: 0.4
+  rho_bed: "500"
+  dp: "0.4[mm]"
+  perm: "dp^2*eps_bed^3/(150*(1-eps_bed)^2)"     # Kozeny-Carman
+  qmax: "0.02"
+  b_L: "4.0"
+  k_ldf: "0.01[1/s]"
+mesh: {h: "1[mm]"}
+materials:
+  all: {rho: 1000, mu: 1.0e-3}
+physics:
+  - type: flow
+    inertia: false
+    per_domain:
+      bed: {permeability: perm}
+    boundaries:
+      inlet: {type: inlet, U_mean: "Q_flow/(pi*Rin^2)"}
+      outlet: {type: pressure}
+      wall: {type: wall}
+  - type: packed_bed
+    solute: c
+    eps: eps_bed
+    rho_b: rho_bed
+    D_L: "2e-8"
+    isotherm: langmuir
+    qm: qmax
+    b: b_L
+    k: k_ldf
+    per_domain:
+      inlet_space: {eps: 1, rho_b: 0, D_L: "1e-9"}
+      outlet_space: {eps: 1, rho_b: 0, D_L: "1e-9"}
+    initial: {c: 0, q_c: 0}
+    boundaries:
+      inlet: {type: inflow, c_in: c_feed}
+study:
+  steps:
+    - {type: stationary, physics: [flow]}
+    - {type: transient, physics: [packed_bed], t_end: "3[h]", n_out: 36, tol: 3.0e-4}
+outputs:
+  leaving_mol_s: {kind: inflow, expr: c, on: outlet}      # negative: it leaves
+  c_out: {kind: formula, expr: "-leaving_mol_s/Q_flow"}   # flow-weighted outlet concentration
+  held_mol: {kind: integral, expr: held_c}
+  pressure_drop_Pa: {kind: average, expr: p, on: inlet}
+plots:
+  - {kind: history, names: [c_out], file: breakthrough}
+  - {expr: c, animate: true, file: front}
+  - {expr: speed, file: speed}

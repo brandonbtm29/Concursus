@@ -1,0 +1,51 @@
+name: Laser spot heating a tinted plastic block
+notes: >
+  A diode laser beam with a Gaussian profile shines straight down on a block of polycarbonate
+  that carries a little absorber, as in laser welding of plastics. The light is not stopped at the
+  surface: it is absorbed over a depth of 1/mu_a = 0.33 mm (Beer-Lambert), so the heat appears
+  inside the material, spread over that depth. Axisymmetric: r is the distance from the beam
+  axis, the beam enters at z = L and travels towards z = 0.
+  Values are illustrative: absorption coefficient 3 per mm (lightly pigmented thermoplastics are
+  reported between about 1 and 10 per mm in the near infrared), 5 percent of the light reflected
+  at the surface (refractive index near 1.58), handbook values for polycarbonate. The beam
+  carries P_laser in total and w0 is its 1/e^2 radius, so the irradiance on the axis is
+  2 P_laser/(pi w0^2).
+  Checks the model makes on itself: the absorbed power should come to
+  0.95 P_laser (1 - exp(-mu_a L)) less the little that falls outside the block, and the light
+  balance says whether the mesh resolves the absorption depth.
+  Nothing here has been compared with an outside answer. Try
+  `concursus sweep laser_spot_heating --param mu_abs=1000,3000,10000` to see the heat move
+  towards the surface as the plastic gets darker (refine the mesh at the top for the last one).
+geometry:
+  template: cylinder_axi
+  params: {R: "6[mm]", L: "5[mm]"}
+parameters:
+  P_laser: "0.1[W]"
+  w0: "1[mm]"
+  mu_abs: "3[1/mm]"
+  h_air: "10[W/(m^2*K)]"
+T_ref: "25[degC]"
+mesh: {h: "0.5[mm]", refine: {outlet: "0.08[mm]"}}
+materials:
+  domain: {k: 0.2, rho: 1200, cp: 1250, mu_a: mu_abs}
+physics:
+  - type: beam
+    direction: [0, -1]
+    I0: "2*P_laser/(pi*w0^2)*exp(-2*(r/w0)^2)"
+    reflectance: 0.05
+  - type: heat
+    Q: Q_light
+    boundaries:
+      outlet: {type: convection, h: h_air, T_ext: "25[degC]"}
+      inlet: {type: temperature, T: "25[degC]"}
+study: {type: transient, t_end: "10[s]", n_out: 20, tol: 1.0e-4}
+outputs:
+  T_peak_C: {kind: max, expr: "T-273.15"}
+  T_surface_centre_C: {kind: point, expr: "T-273.15", at: [0, "5[mm]"]}
+  T_1mm_deep_C: {kind: point, expr: "T-273.15", at: [0, "4[mm]"]}
+  power_absorbed_W: {kind: integral, expr: P_abs}
+  power_expected_W: {kind: formula, expr: "0.95*P_laser*(1-exp(-mu_abs*L))*(1-exp(-2*(R/w0)^2))"}
+plots:
+  - {expr: "T-273.15", levels: 12, file: temperature}
+  - {expr: I, file: irradiance}
+  - {kind: history, names: [T_peak_C, T_surface_centre_C, T_1mm_deep_C], file: heating}

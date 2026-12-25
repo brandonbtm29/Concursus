@@ -1,0 +1,26 @@
+name: Stress in an L bracket
+notes: >
+  A bracket clamped at one end and loaded at the other. The peak stress sits in the inner corner
+  and depends strongly on its radius: `concursus sweep bracket_stress --param Rf=2[mm]:12[mm]:6`.
+geometry:
+  template: l_bracket
+  params: {A: "100[mm]", tk: "20[mm]", Rf: "6[mm]"}
+parameters:
+  F: "2[kN]"
+  depth: "10[mm]"
+thickness: depth
+order: 3
+mesh: {h: "5[mm]", refine: {corner: "0.6[mm]"}}
+materials:
+  domain: aluminum
+physics:
+  - type: solid
+    plane: stress
+    boundaries:
+      clamped: {type: fixed}
+      loaded: {type: traction, f: ["0", "-F/(tk*depth)"]}
+outputs:
+  stress_max_MPa: {kind: max, expr: "mises/1e6"}
+  tip_deflection_mm: {kind: min, expr: "uy*1e3", on: loaded}
+plots:
+  - {expr: mises, deform: [ux, uy]}

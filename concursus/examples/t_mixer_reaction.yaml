@@ -1,0 +1,53 @@
+name: Two streams reacting in a microfluidic T
+notes: >
+  Reactant A enters one arm and B the other. They meet, diffuse into each other and react by two
+  parallel routes: A + B -> C (unwanted) and A + B -> D (wanted). Creeping flow with species
+  transport. The rate constants are illustrative.
+  Try `concursus sweep t_mixer_reaction --param U=log:2e-5:2e-3:5` to see residence time against yield.
+geometry:
+  template: t_mixer
+  params: {W: "100[um]", Wi: "100[um]", Li: "300[um]", L: "3[mm]"}
+parameters:
+  U: "2e-4[m/s]"
+  cA0: 1.0
+  cB0: 1.0
+  k1: "0.02"          # m3/(mol s), unwanted
+  k2: "0.03"          # m3/(mol s), wanted
+mesh: {h: "20[um]"}
+materials:
+  fluid: {rho: 1000, mu: 1.0e-3}
+physics:
+  - type: flow
+    inertia: false
+    boundaries:
+      inlet1: {type: inlet, U_mean: U}
+      inlet2: {type: inlet, U_mean: U}
+      outlet: {type: pressure}
+      wall: {type: wall}
+  - type: species
+    species:
+      A: {D: 1.0e-9, R: "-(k1+k2)*A*B"}
+      B: {D: 1.0e-9, R: "-(k1+k2)*A*B"}
+      C: {D: 1.0e-9, R: "k1*A*B"}
+      D: {D: 1.0e-9, R: "k2*A*B"}
+    boundaries:
+      inlet1:
+        - {type: inflow, species: A, c_in: cA0}
+        - {type: inflow, species: B, c_in: 0}
+        - {type: inflow, species: C, c_in: 0}
+        - {type: inflow, species: D, c_in: 0}
+      inlet2:
+        - {type: inflow, species: B, c_in: cB0}
+        - {type: inflow, species: A, c_in: 0}
+        - {type: inflow, species: C, c_in: 0}
+        - {type: inflow, species: D, c_in: 0}
+outputs:
+  D_out: {kind: average, expr: D, on: outlet}
+  C_out: {kind: average, expr: C, on: outlet}
+  A_out: {kind: average, expr: A, on: outlet}
+  selectivity: {kind: formula, expr: "D_out/max(C_out+D_out,1e-30)"}
+  conversion_of_A: {kind: formula, expr: "1-2*A_out/cA0"}
+plots:
+  - {expr: A}
+  - {expr: D}
+  - {expr: speed, file: speed}

@@ -1,0 +1,29 @@
+name: Coil with an iron core
+notes: >
+  Magnetic field of a coil around a core, in an axisymmetric section. Set the core's relative
+  permeability to 1 for an air coil; the centre field then matches the Biot-Savart formula used in
+  the verification suite.
+geometry:
+  template: solenoid
+  params: {Rc: "5[mm]", Lc: "40[mm]", gap: "1[mm]", tw: "4[mm]", Lw: "30[mm]", Rb: "150[mm]"}
+parameters:
+  turns: 300
+  current: "2[A]"
+order: 3
+mesh: {refine: {coil: "1[mm]", core: "1[mm]"}}
+materials:
+  core: {mu_r: 500}
+  coil: {mu_r: 1}
+  air: {mu_r: 1}
+physics:
+  - type: magnetic
+    per_domain:
+      coil: {J: "turns*current/(tw*Lw)"}
+    boundaries:
+      outer: {type: insulation}
+outputs:
+  B_centre_T: {kind: point, expr: Bz, at: [0, 0]}
+  energy_J: {kind: integral, expr: wm}
+  inductance_mH: {kind: formula, expr: "2*energy_J/current^2*1e3"}
+plots:
+  - {expr: Bnorm, levels: 0}

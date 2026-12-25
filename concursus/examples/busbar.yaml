@@ -1,0 +1,48 @@
+name: Busbar heated by its current, with thermal stress
+notes: >
+  Three physics in one solve: the current through a copper bar with a notch heats it, the heat
+  leaves by convection, and the bar expands against its clamped ends. The copper's conductivity
+  falls as it warms, which feeds back on the current.
+geometry:
+  dim: 2
+  params: {Lb: "100[mm]", Wb: "20[mm]", Rn: "6[mm]"}
+  shapes:
+    - {kind: rectangle, w: Lb, h: Wb, domain: bar}
+    - {kind: circle, x: "Lb/2", y: Wb, r: Rn, op: cut, boundary: notch}
+    - {kind: circle, x: "Lb/2", y: 0, r: Rn, op: cut, boundary: notch}
+parameters:
+  V_app: "20[mV]"
+  h_air: "15[W/(m^2*K)]"
+  tb: "3[mm]"
+thickness: tb
+order: 3
+mesh: {h: "4[mm]", refine: {notch: "0.8[mm]"}}
+materials:
+  bar:
+    base: copper
+    sigma: "5.96e7/(1+0.0039*(T-293.15))"
+physics:
+  - type: currents
+    boundaries:
+      left: {type: potential, V: V_app}
+      right: {type: ground}
+  - type: heat
+    Q: "Q_joule - 2*h_air*(T-293.15)/tb"       # faces of the thin bar lose heat to the air
+    boundaries:
+      left: {type: temperature, T: "20[degC]"}
+      right: {type: temperature, T: "20[degC]"}
+  - type: solid
+    plane: stress
+    alpha: mat.alpha
+    boundaries:
+      left: {type: fixed}
+      right: {type: fixed}
+outputs:
+  current_A: {kind: inflow, expr: V, on: left}
+  T_max: {kind: max, expr: T}
+  stress_max_Pa: {kind: max, expr: mises}
+  power_W: {kind: integral, expr: Q_joule}
+plots:
+  - {expr: T, levels: 10}
+  - {expr: mises, deform: [ux, uy], file: stress}
+  - {expr: "sqrt(Jx^2+Jy^2)", file: current_density}

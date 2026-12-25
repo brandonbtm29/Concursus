@@ -1,0 +1,21 @@
+name: Pin-fin heat sink (3D)
+notes: A 3D model. The base takes a heat flux and every other face loses heat to air.
+geometry:
+  template: pin_heat_sink
+  params: {W: "30[mm]", Hb: "4[mm]", n: 4, D: "4[mm]", Hp: "15[mm]"}
+parameters:
+  q_base: "2e4[W/m^2]"
+  h_air: "50[W/(m^2*K)]"
+materials:
+  sink: aluminum
+physics:
+  - type: heat
+    boundaries:
+      bottom: {type: flux, q: q_base}
+      surface: {type: convection, h: h_air, T_ext: "20[degC]"}
+outputs:
+  T_max_C: {kind: max, expr: "T-273.15"}
+  T_min_C: {kind: min, expr: "T-273.15"}
+plots:
+  - {expr: T, kind: surface}
+  - {expr: T, kind: slice, normal: y, position: "W/8", file: slice}

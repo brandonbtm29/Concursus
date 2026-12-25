@@ -1,0 +1,38 @@
+name: Uptake by a coated adsorbent particle
+notes: >
+  A porous adsorbent core inside a permeable polymer coating, dropped into a solution. The solute
+  must cross the coating before it can load the core, which slows the uptake. Compare coating
+  thicknesses with `concursus sweep coated_particle --param tc=5[um],25[um],100[um]`.
+  The constants are illustrative.
+geometry:
+  template: coated_sphere
+  params: {R: "0.3[mm]", tc: "25[um]"}
+parameters:
+  c_bulk: 1.0
+  D_core: "2e-10"
+  D_coat: "2e-11"
+  K_part: "0.05"         # m3/kg, linear uptake in the core
+  rho_core: "700"
+mesh: {h: "30[um]", refine: {coating: "6[um]"}}
+physics:
+  - type: packed_bed
+    velocity: none
+    solute: c
+    eps: 0.5
+    rho_b: rho_core
+    D_L: D_core
+    isotherm: linear
+    KH: K_part
+    k: "0.5[1/s]"
+    per_domain:
+      coating: {eps: 0.3, rho_b: 0, D_L: D_coat}
+    initial: {c: 0, q_c: 0}
+    boundaries:
+      surface: {type: concentration, c: c_bulk}
+study: {type: transient, t_end: "2[h]", n_out: 24}
+outputs:
+  loading: {kind: average, expr: q_c, on: core}
+  fraction_of_capacity: {kind: formula, expr: "loading/(K_part*c_bulk)"}
+plots:
+  - {kind: history, names: [fraction_of_capacity], file: uptake}
+  - {expr: c, animate: true, file: concentration}

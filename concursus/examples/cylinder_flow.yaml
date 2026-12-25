@@ -1,0 +1,25 @@
+name: Flow past a cylinder (benchmark)
+notes: >
+  The Schafer-Turek 2D-1 benchmark at Reynolds number 20. Published values: drag coefficient
+  5.5795, lift coefficient 0.0106, pressure difference 0.1175 Pa.
+geometry:
+  template: channel_cylinder
+order: 3
+mesh: {h: 0.06, refine: {cylinder: 0.006}}
+materials:
+  fluid: {rho: 1.0, mu: 1.0e-3}
+physics:
+  - type: flow
+    boundaries:
+      inlet: {type: inlet, U_mean: 0.2}
+      wall: {type: wall}
+      cylinder: {type: wall}
+      outlet: {type: pressure, normal_flow: false}
+outputs:
+  force_x: {kind: inflow, expr: u, on: cylinder}
+  force_y: {kind: inflow, expr: v, on: cylinder}
+  drag_coefficient: {kind: formula, expr: "-2*force_x/(1.0*0.2^2*0.1)"}
+  lift_coefficient: {kind: formula, expr: "-2*force_y/(1.0*0.2^2*0.1)"}
+plots:
+  - {expr: speed, streamlines: [u, v]}
+  - {expr: p, levels: 15}

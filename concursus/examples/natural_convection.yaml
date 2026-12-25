@@ -1,0 +1,34 @@
+name: Natural convection of air between a warm and a cool wall
+notes: >
+  A closed 5 cm air gap, one side 10 K warmer than the other. Buoyancy drives a circulation that
+  carries several times the heat that still air would conduct. The force uses the Boussinesq form.
+geometry:
+  template: rectangle
+  params: {W: "5[cm]", H: "5[cm]"}
+parameters:
+  T_hot: "30[degC]"
+  T_cold: "20[degC]"
+  T_m: "25[degC]"
+order: 3
+T_ref: T_m
+mesh: {h: "3[mm]", refine: {left: "1[mm]", right: "1[mm]"}}
+materials:
+  domain: {rho: 1.184, mu: 1.85e-5, k: 0.0261, cp: 1006, beta: 3.35e-3}
+physics:
+  - type: flow
+    force: ["0", "mat.rho*g_const*mat.beta*(T-T_m)"]
+    boundaries:
+      left: {type: wall}
+      right: {type: wall}
+      top: {type: wall}
+      bottom: {type: wall}
+  - type: heat
+    boundaries:
+      left: {type: temperature, T: T_hot}
+      right: {type: temperature, T: T_cold}
+outputs:
+  heat_W_per_m: {kind: inflow, expr: T, on: left}
+  nusselt: {kind: formula, expr: "heat_W_per_m/(0.0261*(T_hot-T_cold))"}
+  max_speed: {kind: max, expr: speed}
+plots:
+  - {expr: T, levels: 12, streamlines: [u, v]}

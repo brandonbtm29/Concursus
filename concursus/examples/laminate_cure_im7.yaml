@@ -1,0 +1,48 @@
+name: Cure of a thick carbon/epoxy laminate
+notes: >
+  After Anandan et al. (2018): a Cycom 5320-1 prepreg laminate between an
+  aluminium tool and caul plate, heated by oven air through the manufacturer's cure cycle. Cure
+  kinetics are the four-term model with diffusion control, heat of reaction 529.9 J/g. Solved through
+  the thickness (1D). The constants, properties and curves come from an earlier COMSOL model of the
+  same laminate. Its thickness was not recorded: 34 mm is the value at which the centre peak matches
+  its 130 degC curve, so that one number is fitted and the rest are predictions. The thin consumables layer is left out.
+  Sweep the cure temperature with `concursus sweep laminate_cure_im7 --param T_cure=110:140:7`.
+geometry:
+  template: layered_wall
+  params: {L1: "6[mm]", L2: "34[mm]", L3: "6[mm]"}
+parameters:
+  T_cure: 130            # degC, oven set point
+  h_oven: "150[W/(m^2*K)]"
+  T_oven: "273.15 + pw(t/60, 0,20, 30,60, 90,60, 130,T_cure, 370,T_cure, 420,20, 600,20)"
+  Hr: "529.9e3"          # J/kg
+  K1: "1.48e7*exp(-1.02e4/T)"
+  K2: "8.3e4*exp(-8.54e3/T)"
+  K3: "6.39e7*exp(-8.94e3/T)"
+  K4: "9.8e4*exp(-7.1e3/T)"
+  ac: "max(a, 1e-6)"
+  bc: "max(1-a, 0)"
+T_ref: "20[degC]"
+mesh: {h: "1[mm]"}
+materials:
+  layer1: {k: 42, rho: 2700, cp: 8100}        # tool, values as in the COMSOL model
+  layer2: {k: 3.3021, rho: 1591.6, cp: 1260}  # laminate
+  layer3: {k: 42, rho: 2700, cp: 8100}        # caul plate
+physics:
+  - type: state
+    domains: [layer2]
+    field: a
+    rate: "K1*ac^0.17*bc^19.3 + K2*ac^0.70*bc^0.87/(1+exp(97.4*(a-(-1.6+5.7e-3*T)))) + K3*ac^1.65*bc^16.6 + K4*ac^1.66*bc^3.9/(1+exp(63.3*(a-(-0.60+3.0e-3*T))))"
+    initial: {a: 1.0e-3}
+  - type: heat
+    per_domain:
+      layer2: {Q: "mat.rho*Hr*rate_a"}
+    boundaries:
+      left: {type: convection, h: h_oven, T_ext: T_oven}
+      right: {type: convection, h: h_oven, T_ext: T_oven}
+study: {type: transient, t_end: "600[min]", n_out: 120, dt_max: "2[min]", tol: 1.0e-4}
+outputs:
+  T_centre_C: {kind: point, expr: "T-273.15", at: ["23[mm]"]}
+  cure_centre: {kind: point, expr: a, at: ["23[mm]"]}
+plots:
+  - {kind: history, names: [T_centre_C], file: temperature}
+  - {kind: history, names: [cure_centre], file: cure}

@@ -1,0 +1,41 @@
+name: Shear-thinning melt through a die, with viscous heating
+notes: >
+  A polymer melt is pushed through a converging die. Its viscosity falls with shear rate (power
+  law) and with temperature, and the shearing itself heats the melt near the wall. Flow and heat
+  are solved together. Illustrative constants of the order of a polyolefin melt.
+geometry:
+  template: venturi
+  params: {R1: "10[mm]", R2: "3[mm]", L1: "15[mm]", Lc: "15[mm]", Lt: "30[mm]", Ld: "0.1[mm]", L2: "0.1[mm]"}
+parameters:
+  Q_melt: "2[mL/s]"
+  K0: "8000"          # Pa s^n at T_melt
+  n_pl: 0.4
+  b_T: "0.02[1/K]"
+  T_melt: "200[degC]"
+T_ref: T_melt
+order: 3
+mesh: {h: "1.5[mm]", refine: {wall: "0.6[mm]"}}
+materials:
+  fluid: {rho: 760, k: 0.2, cp: 2400}
+physics:
+  - type: flow
+    inertia: false
+    mu: "K0*exp(-b_T*(T-T_melt))*max(shear_rate,0.1)^(n_pl-1)"
+    initial: {w: "0.01"}
+    boundaries:
+      inlet: {type: inlet, U_mean: "Q_melt/(pi*R1^2)"}
+      outlet: {type: pressure}
+      wall: {type: wall}
+  - type: heat
+    Q: Q_viscous
+    boundaries:
+      inlet: {type: temperature, T: T_melt}
+      wall: {type: temperature, T: T_melt}
+outputs:
+  pressure_drop_bar: {kind: average, expr: "p/1e5", on: inlet}
+  T_rise_max: {kind: max, expr: "T-T_melt"}
+  shear_rate_max: {kind: max, expr: shear_rate}
+plots:
+  - {expr: "T-T_melt", file: temperature_rise}
+  - {expr: w, file: velocity}
+  - {expr: "log10(shear_rate)", file: shear_rate}
