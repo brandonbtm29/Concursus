@@ -37,7 +37,7 @@ in which case use a transient study, or the mesh is too coarse. A transient flow
 ## It runs, but the numbers look wrong
 
 - **The run printed a warning.** Read it before the numbers. The program warns when a temperature falls below 0 K, when a balance is open by more
-  than 10 %, and when a flow had to be raised in steps. No warning does not mean that the answer is right.
+  than 10 %, when a flow had to be raised in steps, and when the file has a setting that nothing reads, such as a misspelled one. No warning does not mean that the answer is right.
 - **The balance has a gap of a percent or more.** Something was lost. Refine the mesh, first where the flow enters and along walls.
 - **Negative concentrations.** Small negative values beside a steep front come from the mesh. Large ones mean a wrong solution. Do not use it.
 - **Off by a factor of 1000, or by 273.** The program works in SI units and kelvin. A bare `10` for a length is ten metres.

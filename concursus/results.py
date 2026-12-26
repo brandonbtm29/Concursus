@@ -171,6 +171,17 @@ class Result:
                                  gap=(sum(flows.values()) + src - acc) / gross)
         return out
 
+    def passing(self, name):
+        """The most of ``name`` that the flow carries through one outer boundary, in and out added up."""
+        most = 0.0
+        for ph in self.model.physics:
+            for field, carried, _, _ in BALANCES.get(ph.type, lambda p: [])(ph):
+                if field == name:
+                    for b in self.model.outer_boundaries(ph.domains):
+                        most = max(most, sum(_safe(self.system, lambda c: (carried(c) * carried(c)) ** 0.5, b, d)
+                                             for d in self.model.sides(b, ph.domains)))
+        return float(most)
+
     def _driven(self, name):
         """What other modules put into the equation of ``name`` directly (a beam that heats)."""
         total = 0.0
