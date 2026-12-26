@@ -13,7 +13,8 @@ class SurfaceRadiation(Physics):
     the heat equation is then an ordinary boundary term, eps*(sigma T^4 - G)."""
     type = "surface_radiation"
     label = "Radiation between surfaces"
-    equation = "q = eps (sigma T^4 - G),  G = sum of F J + F_amb sigma T_amb^4,  J = eps sigma T^4 + (1 - eps) G"
+    equation = ("q = eps (sigma T^4 - G),  G = sum of F J + F_amb sigma T_amb^4,  J = eps sigma T^4 + (1 - eps - rho_s) G, "
+                "with F counting what is seen by way of mirrors")
     params = [
         Param("T_amb", "Temperature seen through openings", "none", "K",
               "none for a closed cavity; otherwise whatever is not another surface counts as black at this temperature"),
@@ -25,9 +26,13 @@ class SurfaceRadiation(Physics):
         Param("tag", "Name of this entry", "", "", "added to its quantities, as in G_rad_short; needed when there are "
               "several entries", kind="text", optional=True),
     ]
-    bcs = [BC("surface", "Radiating surface", [Param("emissivity", "Emissivity", "0.9", "", "may depend on T")],
-              "opaque, grey within the band, reflecting evenly in all directions")]
-    verified_by = ("radiating_cylinders", "radiation_shield", "radiating_plates", "radiation_bands")
+    bcs = [BC("surface", "Radiating surface", [Param("emissivity", "Emissivity", "0.9", "", "may depend on T"),
+                                               Param("specular", "Mirror reflectivity", "", "", "the share of the arriving "
+                                                     "radiation reflected as from a mirror, for polished metal; a number. "
+                                                     "What is left after the emissivity is reflected evenly", optional=True)],
+              "opaque and grey within the band. Reflects evenly in all directions unless specular is given")]
+    verified_by = ("radiating_cylinders", "radiation_shield", "radiating_plates", "radiation_bands",
+                   "mirror_groove", "mirror_tube")
 
     def __init__(self, spec, model):
         super().__init__(spec, model)
@@ -81,6 +86,21 @@ class SurfaceRadiation(Physics):
         if isinstance(e, float) and not 0.0 <= e <= 1.0:
             raise ExprError(f"{self.label}: an emissivity lies between 0 and 1, not {e:g}")
         return e
+
+    def specular(self, b):
+        """Mirror reflectivity of a boundary. A plain number, because what the surfaces see depends on it."""
+        bc = self.conditions[b][0]
+        v = bc.get("specular")
+        r = 0.0 if v in (None, "") else self.model.number(v)
+        if not 0.0 <= r <= 1.0:
+            raise ExprError(f"{self.label}: the mirror reflectivity of '{b}' lies between 0 and 1, not {r:g}")
+        try:
+            e = self.model.number(bc.get("emissivity", "0.9"))
+        except ExprError:                       # depends on temperature: checked while solving
+            return r
+        if e <= 1 < e + r - 1e-9:
+            raise ExprError(f"{self.label}: emissivity {e:g} and mirror reflectivity {r:g} of '{b}' add up to more than 1")
+        return r
 
     def emitted(self, ctx, bc):
         return mul(self.emissivity(ctx, bc), self.black(ctx, ctx.val("T")))

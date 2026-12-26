@@ -2,11 +2,11 @@
 
 # Verification cases
 
-The 125 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
+The 127 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
 
 None of these answers is a measurement. There are three kinds:
 
-- **exact** (105 cases): a formula or series that solves the same equations
+- **exact** (107 cases): a formula or series that solves the same equations
 - **benchmark** (11 cases): numbers published for a test problem
 - **program** (9 cases): another program, or the same equations solved in a separate way
 
@@ -125,20 +125,22 @@ The numbers in the last column are the [sources](#sources) below the table.
 | `radiation_shield` | A shield that hangs free between two rings | `heat`, `surface_radiation` | exact | Three concentric rings, the middle one held by radiation alone: the two gap formulas and the three conduction formulas in series. The inner ring cannot see the outer one | 17, 50 |
 | `radiating_plates` | Two facing plates open to the surroundings | `heat`, `surface_radiation` | exact | Black: Hottel's crossed strings, F12 = sqrt(1 + (H/W)^2) - H/W. Grey: the radiosity varies along the plates and follows from a pair of integral equations, solved here with 200 Gauss points. A plate half hidden by a bar: crossed strings through the two gaps beside it | 50 |
 | `radiation_bands` | Surfaces whose emissivity depends on wavelength | `heat`, `surface_radiation` | exact | Share of black body radiation below a wavelength: tables in Incropera and DeWitt. Concentric cylinders with two wavelength bands: the gap formula in each band, with the band's share of sigma T^4 from Planck's law integrated numerically | 17, 50 |
+| `mirror_groove` | Polished flat surfaces: a right-angled groove and a wall seen in a mirror | `heat`, `surface_radiation` | exact | Images in flat mirrors (Sparrow and Lin 1965, Int. J. Heat Mass Transfer 8, 769-779) with Hottel's crossed strings. A mirror groove of 90 degrees, as in Sparrow and Lin 1962 (Int. J. Heat Mass Transfer 5, 1111-1115): unfolded it is a square with the opening as one side, so light that enters is reflected once with probability 2 - sqrt(2) and twice with sqrt(2) - 1, and the opening emits 1 - (2 - sqrt(2)) r - (sqrt(2) - 1) r^2 of what a black one would | 72, 73, 50 |
+| `mirror_tube` | A hot rod inside a polished tube | `heat`, `surface_radiation` | exact | Long concentric cylinders, the outer one a mirror: whatever it reflects returns to the rod, so the areas drop out and Q = sigma 2 pi r1 (T1^4 - T2^4)/(1/e1 + 1/e2 - 1) (Siegel and Howell, Thermal Radiation Heat Transfer, specular surfaces). With even reflection it is 1/e1 + (r1/r2)(1/e2 - 1), which gives 31 % more here | 50 |
 | `radiation_cooling` | A hot rod cooling by radiation inside a cold tube | `heat`, `surface_radiation` | exact | Uniform rod: C dT/dt = -g (T^4 - Tw^4) with g = sigma 2 pi r1/(1/e1 + (r1/r2)(1/e2 - 1)), integrated in closed form: t = C/(4 g Tw^3) [ln((T + Tw)/(T - Tw)) + 2 atan(T/Tw)] from T0 to T | 17 |
 | `wave_slab` | Interference and absorption in one layer | `waves` | exact | Airy: r = (r12 + r23 e^(2ib))/(1 + r12 r23 e^(2ib)), b = 2 pi n d/lambda. Quarter-wave coating: R = ((n0 ns - n1^2)/(n0 ns + n1^2))^2. A slab many absorption depths thick: Q = (1 - R1) I0 mu e^(-mu x), mu = 4 pi kappa/lambda | 54 |
 | `wave_stack_oblique` | Stacks of thin layers at an angle, both polarisations | `waves` | exact | Characteristic matrices of the layers (Born and Wolf, section 1.6). Brewster's angle: a bare surface reflects no TM light. Light tunnelling through an air gap between two prisms: T = 1/(1 + a sinh^2(q d)) for TE | 54 |
 | `wave_microwave_slab` | Microwave heating of a slab with a standing wave in it | `waves`, `heat` | exact | Slab against metal: E = A sin(k (d - x)), so Q goes with (cosh(2 b y) - cos(2 a y))/2 for k = a + ib, y = d - x, and the temperature follows by integrating twice. Lit alike from both sides: E = A cos(k (x - d/2)) | 5, 54 |
 | `wave_heating_feedback` | Microwave heating with a loss factor that grows with temperature | `waves`, `heat` | program | E'' + k0^2 eps(T) E = 0 with k T'' + Q = 0, eps'' = e0 exp((T - T0)/s), solved apart from this program as a boundary value problem by collocation (scipy solve_bvp, tolerance 1e-9) | 39 |
-| `lid_cavity` | Square cavity driven by its lid, Re = 100 and 1000 | `flow` | benchmark | Spectral solutions by Botella and Peyret (1998), as tabulated by Marchi, Suero and Araki (2009): extremes of the velocity on the two centre lines and the velocity at the centre, relative to the speed of the lid | 72, 73 |
-| `flag_drag` | Flow around a cylinder with a stiff bar behind it, Re = 20 and 100 | `flow` | benchmark | Turek and Hron (2006), tests CFD1 and CFD2: drag 14.29 and 136.7 N/m, lift 1.119 and 10.53 N/m on cylinder and bar together | 74, 75 |
-| `flag_bending` | Elastic bar behind a cylinder, bent by its own weight | `solid` | benchmark | Turek and Hron (2006), tests CSM1 and CSM2, large displacements of a St. Venant-Kirchhoff material in plane strain: the tip moves (-7.187, -66.10) mm and (-0.4690, -16.97) mm | 74, 75 |
-| `nafems_heat` | Two NAFEMS heat problems: a swinging wall temperature, and a cooled plate | `heat` | benchmark | NAFEMS test T3: 36.60 degC at 0.08 m after 32 s in a bar whose end follows 100 sin(pi t/40). Test T4: 18.3 degC at a point of a plate cooled by convection on two sides | 76, 77 |
-| `nafems_solids` | Two NAFEMS solid problems: stress in an elliptic plate, vibration of a tapered one | `solid` | benchmark | NAFEMS test LE1: 92.7 MPa beside the hole of an elliptic plate pulled at its edge. Test FV32: 44.623, 130.03, 162.70, 246.05, 379.90 and 391.44 Hz for a clamped tapered plate moving in its plane | 76, 77 |
+| `lid_cavity` | Square cavity driven by its lid, Re = 100 and 1000 | `flow` | benchmark | Spectral solutions by Botella and Peyret (1998), as tabulated by Marchi, Suero and Araki (2009): extremes of the velocity on the two centre lines and the velocity at the centre, relative to the speed of the lid | 74, 75 |
+| `flag_drag` | Flow around a cylinder with a stiff bar behind it, Re = 20 and 100 | `flow` | benchmark | Turek and Hron (2006), tests CFD1 and CFD2: drag 14.29 and 136.7 N/m, lift 1.119 and 10.53 N/m on cylinder and bar together | 76, 77 |
+| `flag_bending` | Elastic bar behind a cylinder, bent by its own weight | `solid` | benchmark | Turek and Hron (2006), tests CSM1 and CSM2, large displacements of a St. Venant-Kirchhoff material in plane strain: the tip moves (-7.187, -66.10) mm and (-0.4690, -16.97) mm | 76, 77 |
+| `nafems_heat` | Two NAFEMS heat problems: a swinging wall temperature, and a cooled plate | `heat` | benchmark | NAFEMS test T3: 36.60 degC at 0.08 m after 32 s in a bar whose end follows 100 sin(pi t/40). Test T4: 18.3 degC at a point of a plate cooled by convection on two sides | 78, 79 |
+| `nafems_solids` | Two NAFEMS solid problems: stress in an elliptic plate, vibration of a tapered one | `solid` | benchmark | NAFEMS test LE1: 92.7 MPa beside the hole of an elliptic plate pulled at its edge. Test FV32: 44.623, 130.03, 162.70, 246.05, 379.90 and 391.44 Hz for a clamped tapered plate moving in its plane | 78, 79 |
 | `power_law_couette` | Shear-thinning fluid between a turning and a still cylinder | `flow` | exact | Power law, creeping flow: angular velocity = W (r^(-2/n) - Ro^(-2/n))/(Ri^(-2/n) - Ro^(-2/n)), torque per length = 2 pi Ri^2 K (shear rate at Ri)^n. The viscosity varies and the streamlines are curved, so the full viscous stress is needed | 12 |
 | `saturating_wire` | Wire in iron that saturates | `magnetic` | exact | Ampere: H = I/(2 pi r) whatever the material, and B follows from B = mu0 mu_r(B) H, solved by root finding for mu_r = 1 + 999/(1 + (B/0.8 T)^4) | 3 |
-| `square_coax` | Capacitance of a square conductor inside a square one | `electrostatics` | benchmark | Capacitance per length over eps0, exact by conformal mapping, tabulated by Hakula, Rasila and Vuorinen (2011): 4.134487, 10.234093 and 34.234915 for an inner side of 0.2, 0.5 and 0.8 of the outer one | 78 |
-| `fisher_wave` | Front that grows and spreads at a constant speed | `species` | exact | Ablowitz and Zeppetella (1979): dc/dt = c'' + c (1 - c) has the exact wave c = (1 + exp((x - 5 t/sqrt(6))/sqrt(6)))^(-2) | 79 |
+| `square_coax` | Capacitance of a square conductor inside a square one | `electrostatics` | benchmark | Capacitance per length over eps0, exact by conformal mapping, tabulated by Hakula, Rasila and Vuorinen (2011): 4.134487, 10.234093 and 34.234915 for an inner side of 0.2, 0.5 and 0.8 of the outer one | 80 |
+| `fisher_wave` | Front that grows and spreads at a constant speed | `species` | exact | Ablowitz and Zeppetella (1979): dc/dt = c'' + c (1 - c) has the exact wave c = (1 + exp((x - 5 t/sqrt(6))/sqrt(6)))^(-2) | 81 |
 
 ## Sources
 
@@ -215,11 +217,13 @@ The record of each work was checked against Crossref or a library catalogue in D
 69. J. B. Burkhardt et al., J. Environ. Eng. 148, 04021086 (2022), the paper on the EPA's column model. [doi:10.1061/(ASCE)EE.1943-7870.0001964](https://doi.org/10.1061/%28ASCE%29EE.1943-7870.0001964)
 70. NIST Statistical Reference Datasets, Misra1d. https://www.itl.nist.gov/div898/strd/nls/data/misra1d.shtml
 71. D. M. Bates and D. G. Watts, Nonlinear Regression Analysis and Its Applications, Wiley, 1988. [doi:10.1002/9780470316757](https://doi.org/10.1002/9780470316757)
-72. O. Botella and R. Peyret, Comput. Fluids 27, 421-433 (1998). [doi:10.1016/S0045-7930(98)00002-4](https://doi.org/10.1016/S0045-7930%2898%2900002-4)
-73. C. H. Marchi, R. Suero and L. K. Araki, J. Braz. Soc. Mech. Sci. Eng. 31 (3) (2009). [doi:10.1590/S1678-58782009000300004](https://doi.org/10.1590/S1678-58782009000300004)
-74. S. Turek and J. Hron, Lect. Notes Comput. Sci. Eng. 53, 371-385 (2006). [doi:10.1007/3-540-34596-5_15](https://doi.org/10.1007/3-540-34596-5_15)
-75. FeatFlow, Fluid-structure benchmark, tests CFD and CSM, TU Dortmund, where the values were read. https://wwwold.mathematik.tu-dortmund.de/~featflow/en/benchmarks/cfdbenchmarking/fsi_benchmark.html
-76. NAFEMS, The Standard NAFEMS Benchmarks, TNSB Rev. 3 (1990)
-77. Abaqus 2016 Benchmarks Guide, the chapter on NAFEMS benchmarks, where the target values were read. https://ceae-server.colorado.edu/v2016/books/bmk/
-78. H. Hakula, A. Rasila and M. Vuorinen, SIAM J. Sci. Comput. 33, 279-302 (2011), table 3 of arXiv:0906.1261. [doi:10.1137/090763603](https://doi.org/10.1137/090763603)
-79. M. J. Ablowitz and A. Zeppetella, Bull. Math. Biol. 41, 835-840 (1979). [doi:10.1007/BF02462380](https://doi.org/10.1007/BF02462380)
+72. E. M. Sparrow and S. H. Lin, Int. J. Heat Mass Transfer 8, 769-779 (1965). [doi:10.1016/0017-9310(65)90023-2](https://doi.org/10.1016/0017-9310%2865%2990023-2)
+73. E. M. Sparrow and S. H. Lin, Int. J. Heat Mass Transfer 5, 1111-1115 (1962). [doi:10.1016/0017-9310(62)90064-9](https://doi.org/10.1016/0017-9310%2862%2990064-9)
+74. O. Botella and R. Peyret, Comput. Fluids 27, 421-433 (1998). [doi:10.1016/S0045-7930(98)00002-4](https://doi.org/10.1016/S0045-7930%2898%2900002-4)
+75. C. H. Marchi, R. Suero and L. K. Araki, J. Braz. Soc. Mech. Sci. Eng. 31 (3) (2009). [doi:10.1590/S1678-58782009000300004](https://doi.org/10.1590/S1678-58782009000300004)
+76. S. Turek and J. Hron, Lect. Notes Comput. Sci. Eng. 53, 371-385 (2006). [doi:10.1007/3-540-34596-5_15](https://doi.org/10.1007/3-540-34596-5_15)
+77. FeatFlow, Fluid-structure benchmark, tests CFD and CSM, TU Dortmund, where the values were read. https://wwwold.mathematik.tu-dortmund.de/~featflow/en/benchmarks/cfdbenchmarking/fsi_benchmark.html
+78. NAFEMS, The Standard NAFEMS Benchmarks, TNSB Rev. 3 (1990)
+79. Abaqus 2016 Benchmarks Guide, the chapter on NAFEMS benchmarks, where the target values were read. https://ceae-server.colorado.edu/v2016/books/bmk/
+80. H. Hakula, A. Rasila and M. Vuorinen, SIAM J. Sci. Comput. 33, 279-302 (2011), table 3 of arXiv:0906.1261. [doi:10.1137/090763603](https://doi.org/10.1137/090763603)
+81. M. J. Ablowitz and A. Zeppetella, Bull. Math. Biol. 41, 835-840 (1979). [doi:10.1007/BF02462380](https://doi.org/10.1007/BF02462380)

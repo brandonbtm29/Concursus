@@ -58,10 +58,14 @@ cold room.
 - `q_rad`, `G_rad` and `J_rad` are the net, arriving and leaving radiation. They exist only on the listed surfaces.
 - For plastics, which absorb long waves better than short ones, split the spectrum into bands: one entry per band with `below` or
   `above`, a `tag`, and its own emissivities. The example `infrared_heating` shows a sheet under lamps.
+- A surface reflects evenly in all directions unless you give it `specular`, the share it reflects like a mirror. Polished metal with
+  `{type: surface, emissivity: 0.26, specular: 0.6}` absorbs 0.26, mirrors 0.60 and scatters the other 0.14. It has to be a plain number.
+  Flat mirrors are exact on any mesh. A curved mirror that focuses needs a fine mesh, on itself and where the light lands.
 
-**Limits.** Planar 2D only, so lamps and sheets are endless in the third direction. Surfaces are opaque and reflect evenly in all directions,
-so a mirror that focuses light cannot be described. The gas takes no part. Above about 1500 radiating elements it gets slow. The checks are
-against textbook formulas. **It has not been compared with a measurement.**
+**Limits.** Planar 2D only, so lamps and sheets are endless in the third direction. Surfaces are opaque, and a
+quartz tube round a lamp's filament is not described. The gas takes no part. Above about 1500 radiating elements it gets slow, and with a
+curved mirror sooner. The checks are against textbook formulas. The heat flux under quartz lamps has been [compared with two sets of
+measurements](verification.md#the-few-measurements). **No temperature has.**
 
 ## Microwaves and thin films
 
@@ -105,6 +109,7 @@ What is not reflected is absorbed: 18.5 % of 10 kW/m² is 1.85 kW/m².
 - An end is `open` unless you say otherwise. `conductor` is a metal wall and `symmetry` the middle of a stack lit from both sides.
 - Leave the element size out. The mesh then follows the wavelength.
 
-**Limits.** Flat, parallel layers and one frequency. A microwave oven, a waveguide or a particle is not a plane wave, so take the result as that of an ideal
-set-up. A loss factor that rises with temperature can run away, and then there is no steady state. **It has not been compared with a
-measurement.** The checks are against Airy's formula, thin-film optics and separate solves.
+**Limits.** Flat, parallel layers and one frequency. A microwave oven or a particle is not a plane wave, so take the result as that of an ideal
+set-up. A rectangular waveguide that the sample fills from wall to wall can be done one line at a time. A loss factor that rises with
+temperature can run away, and then there is no steady state. The checks are against Airy's formula, thin-film optics and separate solves. It
+has been compared with [one microwave experiment](verification.md#the-few-measurements), **which it matched only in part.**
