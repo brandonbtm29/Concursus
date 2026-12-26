@@ -229,8 +229,11 @@ def solve(model, backend=None, log=None, stop=None, initial=None, progress=None)
     steps = study.get("steps") or [study]
     prog = _Progress(progress)
     t0 = _time.time()
-    for w in model.warnings():
+    known = model.warnings()
+    for w in known:
         log("Warning: " + w)
+    for w in _ignored(model.spec, known):
+        log.warn(w)
     x, result = initial, None
     try:
         for k, step in enumerate(steps):
@@ -280,6 +283,15 @@ def solve(model, backend=None, log=None, stop=None, initial=None, progress=None)
     return result
 
 
+def _ignored(spec, known):
+    """What ``validate`` warns of beyond the model's own warnings: above all settings that nothing reads, such
+    as a misspelled one or one from a newer version. The answer is then not that of the model as written."""
+    from .validate import validate
+    return [f"{p.message} (at {'.'.join(map(str, p.path)) or 'the model'})" for p in validate(spec)
+            if p.level == "warning" and p.path[:1] not in (("plots",), ("sweeps",)) and p.message.rstrip(".") not in
+            {w.rstrip(".") for w in known}]
+
+
 def _start(system, model, x):
     if x is not None:
         if len(x) != len(system.x):
@@ -315,8 +327,13 @@ def _doubts(result, log):
                      "source that keeps taking heat out, and try a smaller load or a ramp with more steps.")
     for name, b in result.balance().items():
         if abs(b["gap"]) > GAP and not _only_rounding(system, name, b):
+            # where a boundary lets the flow both in and out, its net flow says little about what passes through
+            gross = max(abs(v) for v in (*b["flows"].values(), b["source"], b["stored"], 1e-300))
+            gap = abs(b["gap"]) * min(1.0, gross / max(result.passing(name), 1e-300))
+            if gap <= GAP:
+                continue
             log.warn(f"The balance of {name} does not close: what enters, is produced and is stored differ by "
-                     f"{100 * abs(b['gap']):.3g} % of the largest term. The mesh is too coarse, or this is not a real "
+                     f"{100 * gap:.3g} % of the largest term. The mesh is too coarse, or this is not a real "
                      "solution. Compare with a finer mesh before using the numbers.")
 
 

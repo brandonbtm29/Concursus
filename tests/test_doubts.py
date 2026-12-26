@@ -75,3 +75,35 @@ def test_missing_condition_is_named():
     no_ground["physics"][0]["boundaries"] = {"left": {"type": "current", "J": 1e6}}
     with pytest.raises(SolveError, match="nothing fixes the level of V,"):
         solve(no_ground)
+
+
+def test_flow_in_and_out_through_one_boundary_is_no_open_balance():
+    """Water that turns round in a box and leaves where it came in carries far more than the net flow."""
+    def doubts(source, state):
+        r = solve({"geometry": {"dim": 2, "shapes": [{"kind": "rectangle", "w": 1, "h": 1, "domain": "box"}],
+                                "select": {"top": "y > 1 - 1e-6"}}, "mesh": {"h": 0.1}, "materials": {"box": {}},
+                   "physics": [{"type": "species", "species": {"c": {"D": 0.1, "R": source}},
+                                "velocity": ["2*y*sin(pi*x)", "-pi*y^2*cos(pi*x)"],
+                                "boundaries": {"top": {"type": "concentration", "c": 1}}}]})
+        assert not r.warnings
+        r.system.x[:] = state(r.system.x)
+        assert abs(r.balance()["c"]["gap"]) > 0.9
+        log = Log()
+        _doubts(r, log)
+        return len(log.warnings)
+    noise = np.random.default_rng(1)
+    assert doubts(0, lambda x: x + 0.03 * noise.uniform(-1, 1, len(x))) == 0        # 0.1 % of what passes through
+    assert doubts(1, lambda x: 0 * x + 1) == 1                                      # the source left out: half of it
+
+
+def test_a_setting_that_nothing_reads_is_reported_by_the_run(tmp_path):
+    import json
+    spec = bar(boundaries={"left": {"type": "temperature", "T": 300}, "right": {"type": "flux", "q": 5, "qq": 1}})
+    r = solve(spec)
+    assert len(r.warnings) == 1 and "no setting 'qq'" in r.warnings[0] and "boundaries.right.qq" in r.warnings[0]
+    r.save(tmp_path / "out")
+    assert json.loads((tmp_path / "out" / "summary.json").read_text())["warnings"] == r.warnings
+    del spec["physics"][0]["boundaries"]["right"]["qq"]
+    assert not solve(spec).warnings
+    spec["plots"] = [{"kind": "field", "expr": "T", "colour": "red"}]       # says nothing about the answer
+    assert not solve(spec).warnings

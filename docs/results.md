@@ -61,7 +61,8 @@ Bare numbers are metres, and units work too, as in `--at "10[mm],2[mm]"`. Add `-
 
 Every run ends with a line such as `Balance of T: gap 3.5e-13 of the largest term`. It adds up what enters, what is made and what is
 stored. A gap near zero means that nothing was lost. **A gap of a percent or more means something is wrong**, usually a mesh too coarse for the
-flow. Above 10 % the run also prints a warning.
+flow. Above 10 % the run also prints a warning. One exception: where the flow both enters and leaves through the same boundary, the gap is
+divided by the small net amount and can look large. The warning allows for that.
 
 A small gap does not show that the answer is accurate. A coarse mesh can conserve heat perfectly and still have the wrong temperature.
 Flow, Darcy flow, solids and charged species have no balance. For a flow, compare the amounts through inlet and outlet.
