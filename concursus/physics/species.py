@@ -25,7 +25,7 @@ class Species(Physics):
         BC("no_flux", "No flux or outflow", help="no diffusive flux; flow may still carry species out"),
     ]
     verified_by = ("thiele_sphere", "ogata_banks", "taylor_aris", "prater", "double_layer", "species_danckwerts_reactor",
-                   "species_flux_and_transfer", "solved_flow_graetz_species")
+                   "species_flux_and_transfer", "solved_flow_graetz_species", "fisher_wave")
 
     def __init__(self, spec, model):
         super().__init__(spec, model)

@@ -91,9 +91,11 @@ converges slowly.
 ### Limits
 
 - The flow is laminar and incompressible. There is no turbulence model and no free surface.
-- Steady flow has been compared with known solutions up to a Reynolds number of 20 around a cylinder, and natural
-  convection up to a Rayleigh number of 10⁶.
-- Time-dependent flow has been checked only for the start-up of a channel at Reynolds number 150. A run driven by a pressure inlet
+- Steady flow has been compared with known solutions up to a Reynolds number of 100 around a cylinder with a bar
+  behind it and 1000 in a driven cavity, and natural convection up to a Rayleigh number of 10⁶.
+- Time-dependent flow has been checked for the start-up of a channel at Reynolds number 150 and for vortices that leave a cylinder at up
+  to 100. **Vortices need a small `tol`.** At 1e-3 the time steps damped them and the lift came out at less than half, without a warning.
+  At 1e-5 it was right within 0.5 %. A run driven by a pressure inlet
   fails near 500. Use a velocity inlet, or `stabilise_inflow: true` on the pressure.
 - A steady flow that does not converge at once is raised in steps, and the result then carries a warning. **On a coarse mesh such
   an answer can be wrong and look fine.** A pipe bend at Reynolds number 400 gave 0.60 Pa on a coarse mesh and 1.53 Pa on a

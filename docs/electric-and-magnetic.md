@@ -109,4 +109,4 @@ Put the outer boundary several coil sizes away, because the field is forced to s
 module's own settings and a time-dependent study. The conductivity in the material is not used by itself.
 
 Limits: there are no 3D magnetic fields, no permanent magnets, and no forces as a ready-made output. A permeability that depends on
-`Bnorm` is accepted, but saturation has not been checked against a known solution.
+`Bnorm` is accepted, and saturation is checked for the field around a straight wire (`saturating_wire`).

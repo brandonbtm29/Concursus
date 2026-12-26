@@ -67,7 +67,7 @@ class Electrostatics(_Potential):
     bcs = [BC("potential", "Voltage", [Param("V", "Potential", "1", "V")]), BC("ground", "Ground"),
            BC("charge", "Surface charge", [Param("s", "Surface charge density", "0", "C/m2")]),
            BC("no_charge", "No charge")]
-    verified_by = ("coax_capacitance", "double_layer", "es_layers_and_charge", "rf_heating")
+    verified_by = ("coax_capacitance", "double_layer", "es_layers_and_charge", "rf_heating", "square_coax")
 
     def _coef(self, ctx):
         return 8.8541878188e-12 * self.ev(ctx, "eps_r")
@@ -143,7 +143,7 @@ class Magnetic(Physics):
            BC("potential", "Vector potential", [Param("A", "Vector potential", "0", "Wb/m")]),
            BC("surface_current", "Surface current", [Param("Js", "Surface current density", "0", "A/m")]),
            BC("natural", "Field crosses at a right angle")]
-    verified_by = ("wire_field", "solenoid_field", "magnetic_material_and_eddy")
+    verified_by = ("wire_field", "solenoid_field", "magnetic_material_and_eddy", "saturating_wire")
 
     def __init__(self, spec, model):
         super().__init__(spec, model)

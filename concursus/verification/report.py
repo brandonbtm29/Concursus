@@ -22,7 +22,8 @@ def write_report(cases, path):
         lines.append(f"| {c.name} | {', '.join(c.physics)} | {'pass' if c.ok else 'FAIL'} | {w} | {c.seconds:.1f} s |")
     lines.append("")
     for c in cases:
-        lines += [f"## {c.name}: {c.title}", "", f"Reference: {c.reference}", ""]
+        lines += [f"## {c.name}: {c.title}", "", f"Reference ({c.kind}): {c.reference}", "",
+                  *[f"- {x}" for x in c.sources], ""]
         if c.error:
             lines += [f"Error: {c.error}", ""]
         if c.checks:
