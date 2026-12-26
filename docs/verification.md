@@ -37,8 +37,8 @@ coarse meshes. The lift on a cylinder in a flow is off by 5 %.
 | `packed_bed`, `porous_bed` | yes, and with CADET-Core and the EPA's column model | **no measured column** |
 | isotherm fitting | yes, NIST reference data and R | does not apply |
 | `solid`, elastic | yes, small and large deflection, stress at a hole, vibration, up to Poisson's ratio 0.5 | a bent steel strip |
-| `solid`, viscoelastic | yes: creep, relaxation, oscillation, and cooling through the glass transition | **no** |
-| relaxation and DMA fitting | made-up data with known constants | does not apply |
+| `solid`, viscoelastic | yes: creep, relaxation, oscillation, and cooling through the glass transition | relaxation of two polyurethanes: nine of ten conditions. Not the stiffness |
+| relaxation and DMA fitting | made-up data with known constants | bending data of the same two polyurethanes |
 | `currents`, `electrostatics` | yes | radio-frequency heating of flour, one experiment |
 | `magnetic` | yes, also with a permeability that falls with the field | no |
 | `beam`, `diffuse_light` | yes | three experiments on light-cured resin |
@@ -54,6 +54,13 @@ These comparisons were made outside the repository, and their data are not in it
 - **A steel strip bent by its own weight and a hanging load** (Beléndez et al. 2003, 2005): six measured tip deflections, up to 0.28 m on a 0.4 m strip,
   within 1.9 %. The stiffness came from the strip's own weight alone, not from the six loads. The strip is 1000 times longer than it is thick, and the
   solver did not converge on it. A thicker, softer strip with the same bending stiffness was solved in its place.
+- **Two polyurethanes squeezed and then held for ten minutes** ([Commins and Siviour 2023](https://doi.org/10.1098/rspa.2022.0830)), at five
+  temperatures from -60 to 20 °C, with constants that `concursus relaxation` fitted to the authors' bending tests. The fraction of the peak
+  stress that is left was compared after 10, 100 and 550 s. In nine of ten conditions it is within 0.035 of the measured mean. The tenth misses
+  badly: **0.37 left after 550 s, measured 0.54**. That polymer is in the middle of its glass transition there, where 2 K move the result by about
+  0.04. The calculated strain at the peak is 12 to 34 % lower than the measured one, which the authors put down to the grease on the ends, so the stiffness is not
+  confirmed. Two errors in the published files had to be corrected first: some relaxation times and some temperature labels contradict
+  the paper's own figures.
 - **Air in a closed cube with one hot and one cold face** ([Leong et al. 1999](https://doi.org/10.1016/S0017-9310(98)00299-3)), in 3D with nothing
   fitted. The heat flow was compared at Rayleigh numbers from 10⁴ to 10⁶ with the cube heated from the side, from below and at 45°. Seven of nine
   points are within 2 %. Heated from below at 10⁴ it is **3.7 % too low**, and heated from the side at 10⁶ it is **2.6 % too high**. Only four
