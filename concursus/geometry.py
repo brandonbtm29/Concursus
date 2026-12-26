@@ -597,6 +597,8 @@ def _primitive(kind, dim, v, spec):
             return wp.Ellipse(max(rx, ry), min(rx, ry)).Face()
         if kind == "polygon":
             pts = [(v.ev(a), v.ev(b)) for a, b in spec["points"]]
+            if sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(pts, pts[1:] + pts[:1])) < 0:
+                pts.reverse()                   # a face drawn clockwise points down, and Netgen cannot mesh it
             wp = WorkPlane().MoveTo(*pts[0])
             for q in pts[1:]:
                 wp = wp.LineTo(*q)
