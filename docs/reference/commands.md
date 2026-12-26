@@ -153,6 +153,21 @@ Fit adsorption isotherms to measured data and say which ones the data can tell a
 | `--use` | USE |  | the isotherm to write there (default: the one ranked first) |
 | `-o, --output` | OUTPUT |  | folder for a table, a picture and the JSON |
 
+## concursus relaxation
+
+Fit DMA or stress relaxation data with a sum of exponentials, for a viscoelastic solid.
+
+| Argument | Takes | Default | Notes |
+|---|---|---|---|
+| `data` |  |  | CSV with t [s] and E [MPa], or f [Hz], E' [MPa] and E'' [MPa]; G for shear; T [degC] for several temperatures |
+| `--nu` | NU |  | Poisson's ratio under a sudden load, to have the settings for a model file |
+| `--ref` | T |  | reference temperature, such as 20[degC] (default: the middle one measured) |
+| `--terms` | TERMS |  | number of exponentials to try with (default: as few as follow the data) |
+| `--use` | one of `both`, `storage`, `loss` | `both` | the DMA curve to follow (default both) |
+| `--into` | MODEL.yaml |  | write the material into the solid of this model file |
+| `--domain` | DOMAIN |  | with --into: for this domain only |
+| `-o, --output` | OUTPUT |  | folder for the tables, a picture and the JSON |
+
 ## concursus verify
 
 Run the verification suite.

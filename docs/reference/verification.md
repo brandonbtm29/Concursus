@@ -2,7 +2,7 @@
 
 # Verification cases
 
-The 115 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
+The 121 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
 
 | Name | What is solved | Physics | Compared with |
 |---|---|---|---|
@@ -121,3 +121,9 @@ The 115 cases of `concursus verify`, each a model solved and compared with a kno
 | `wave_stack_oblique` | Stacks of thin layers at an angle, both polarisations | `waves` | Characteristic matrices of the layers (Born and Wolf, section 1.6). Brewster's angle: a bare surface reflects no TM light. Light tunnelling through an air gap between two prisms: T = 1/(1 + a sinh^2(q d)) for TE |
 | `wave_microwave_slab` | Microwave heating of a slab with a standing wave in it | `waves`, `heat` | Slab against metal: E = A sin(k (d - x)), so Q goes with (cosh(2 b y) - cos(2 a y))/2 for k = a + ib, y = d - x, and the temperature follows by integrating twice. Lit alike from both sides: E = A cos(k (x - d/2)) |
 | `wave_heating_feedback` | Microwave heating with a loss factor that grows with temperature | `waves`, `heat` | E'' + k0^2 eps(T) E = 0 with k T'' + Q = 0, eps'' = e0 exp((T - T0)/s), solved apart from this program as a boundary value problem by collocation (scipy solve_bvp, tolerance 1e-9) |
+| `incompressible_tube` | Tube under pressure, Poisson's ratio 0.4999 and 0.5 | `solid` | Lame: radial stress = A (1 - Ro^2/r^2), hoop stress = A (1 + Ro^2/r^2), whatever Poisson's ratio is |
+| `creeping_tube` | Polymer tube that creeps under a constant pressure | `solid` | Correspondence principle on the Lame solution (Lee, Radok and Woodward 1959), inverted through its poles |
+| `held_bar` | Polymer bar stretched at once and held | `solid` | Correspondence principle: E(s) = 9 K G(s)/(3 K + G(s)), inverted through its poles |
+| `polymer_dma` | Polymer bar stretched back and forth | `solid` | Ferry, Viscoelastic Properties of Polymers: E* = 9 K G*/(3 K + G*) with G* = G(s = i w). The heat made per second is w E'' e^2/2 |
+| `cooled_film` | Clamped polymer film that is cooled through its glass transition | `solid` | Reduced time with the Williams-Landel-Ferry shift (Morland and Lee 1960): stress = - integral of R(xi - xi') alpha dT, R(s) = 18 K G/(3 K + 4 G) |
+| `large_stretch` | True stress in a block stretched far | `solid` | St. Venant-Kirchhoff bar: S = E (L^2 - 1)/2, sideways stretch^2 = 1 - nu (L^2 - 1), true stress = S L/(sideways stretch^2) |

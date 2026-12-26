@@ -5,6 +5,7 @@ first. New features are not. If you have a result from before one of these chang
 
 | Since | What changed | Before |
 |---|---|---|
+| 26 Dec 2026 | With `large: true` the stresses `sxx`, `syy`, ... and `mises` are true stresses, force over the area the part has now. A part that ends below half its volume brings a warning. | They were second Piola-Kirchhoff stresses. For a bar stretched to 1.5 times its length with Poisson's ratio 0.3 the true stress is 2.4 times that. There was no warning. Displacements are the same. |
 | 26 Dec 2026 | In a bed or jar without a feed concentration, steep isotherms (`freundlich`, `sips`, `toth`, `redlich_peterson`) are rounded near zero in proportion to the starting concentration. | The rounding was fixed at 1e-6 mol/m³. A jar that started near or below that gave **wrong uptake without a warning**. |
 | 25 Dec 2026 | Steady models solve electric currents, and fields with a frequency, by themselves before everything together. | Joule heating with a conductivity that depends on temperature often stopped with an error. **With a ramp it could end at a wrong answer** without a warning. |
 | 25 Dec 2026 | A result carries a warning when a temperature falls below 0 K or a balance is open by more than 10 %. | There was no warning. |

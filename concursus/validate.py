@@ -154,6 +154,9 @@ class _Dry:
     def dtt(self, name):
         return 0.0
 
+    def past(self, name):
+        return (_ANY,) * 4 if self.transient else (0.0,) * 4
+
 
 def _attempt(fn):
     """None when ``fn`` runs (or stops only because it needs the mesh), else the reason it cannot."""

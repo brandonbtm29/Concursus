@@ -16,7 +16,7 @@ concursus verify --report report.md
 concursus crosscheck
 ```
 
-The suite has [115 cases](reference/verification.md): 649 comparisons with closed-form or published values and 41 conservation checks. The
+The suite has [121 cases](reference/verification.md): 686 comparisons with closed-form or published values and 41 conservation checks. The
 full suite takes about 10 minutes. `--fast` leaves out the slowest four. `crosscheck` solves 11 problems that have no closed-form answer a second
 time with another program, scikit-fem. All 33 numbers agree within 0.15 %.
 
@@ -35,7 +35,9 @@ coarse meshes. The lift on a cylinder in a flow is off by 5 %.
 | `darcy`, `species`, `state`, `pde` | yes | no |
 | `packed_bed`, `porous_bed` | yes, and with CADET-Core and the EPA's column model | **no measured column** |
 | isotherm fitting | yes, NIST reference data and R | does not apply |
-| `solid` | yes, small and large deflection, vibration | no |
+| `solid`, elastic | yes, small and large deflection, vibration, up to Poisson's ratio 0.5 | no |
+| `solid`, viscoelastic | yes: creep, relaxation, oscillation, and cooling through the glass transition | **no** |
+| relaxation and DMA fitting | made-up data with known constants | does not apply |
 | `currents`, `electrostatics` | yes | radio-frequency heating of flour, one experiment |
 | `magnetic` | yes, with constant permeability | no |
 | `beam`, `diffuse_light` | yes | three experiments on light-cured resin |

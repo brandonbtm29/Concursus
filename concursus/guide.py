@@ -405,6 +405,24 @@ upper end: "no limit" on qm means that the data never came near saturation, and 
 not a result. Read the ranking as a statement about these samples only. It does not test the
 measurement itself: samples not yet at equilibrium give a curve that fits well and is wrong.
 
+POLYMERS: CREEP, RELAXATION, NEARLY INCOMPRESSIBLE PARTS
+
+- Poisson's ratio above about 0.48 (rubber, gels): set incompressible: true on the solid. Without it the
+  displacement is right and the stress is not.
+- Creep and relaxation: relax_g: [0.25, 0.25] and relax_tau: ["1[min]", "1[h]"] are the shares of the shear stiffness
+  that go and their relaxation times. E and nu are then those of a sudden load. This needs a time-dependent study.
+  Ask for times over many decades (times: ["1[s]", "1[min]", "1[h]"]); the steps adjust by themselves.
+- Temperature: shift: wlf with T_shift, C1, C2, or arrhenius with T_shift, Ea, or custom with aT.
+- Small strains only, a few percent: relaxation and incompressible do not go together with large: true.
+- Constants from measurements:
+
+  concursus relaxation dma.csv --nu 0.38 -o fit/                   # table on screen, JSON, CSV and a plot
+  concursus relaxation dma.csv --nu 0.38 --ref 100[degC] --into m.yaml --domain coating
+
+The table needs f [Hz], E' [MPa], E'' [MPa] (DMA) or t [s], E [MPa] (stress relaxation), and T [degC] for
+several temperatures. G in place of E means shear. Read the sentences below the table: they say when storage
+and loss modulus contradict each other, when a shift is only a guess, and which times the data cover.
+
 SWEEPS
 
 A sweep runs the model once for each row of values. Any parameter, geometry dimension or dotted

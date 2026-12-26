@@ -85,7 +85,8 @@ def run_all(names=None, slow=True, echo=None):
 
 
 def load():
-    from . import em, flow, heat, solid, transport, extended, light, photochem, diffuse, columns, radiation, waves  # noqa: F401  (registers the cases)
+    from . import (em, flow, heat, solid, transport, extended, light, photochem, diffuse, columns, radiation, waves,  # noqa: F401
+                   viscoelastic)                    # registers the cases
 
 
 def quiet(spec, **kw):
