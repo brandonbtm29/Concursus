@@ -231,6 +231,7 @@ ABOUT = {
     "porous_column_displacement": ("exact", "helfferich myers"),
     "porous_column_freundlich": ("program", "burkhardt"),
     "trace_jar_freundlich": ("program", "ruthven scipy"),
+    "steep_jar_surface_diffusion": ("program", "ruthven scipy"),
     "isotherm_columns": ("exact", "hall ruthven"),
     "isotherm_fit": ("benchmark", "nist bates_watts"),
     "units": ("exact", "codata"),

@@ -182,7 +182,8 @@ class PorousBed(PackedBed):
     bcs = PackedBed.bcs
     verified_by = ("stirred_jar", "porous_column_linear", "porous_column_langmuir", "porous_column_two_solutes",
                    "porous_column_displacement",
-                   "porous_column_freundlich", "trace_jar_freundlich")
+                   "porous_column_freundlich", "trace_jar_freundlich",
+                   "steep_jar_surface_diffusion")
 
     def __init__(self, spec, model):
         super().__init__(spec, model)

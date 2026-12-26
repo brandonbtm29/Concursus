@@ -119,11 +119,11 @@ plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a 
 
 ## What has been verified, and what has not
 
-`concursus verify` runs 133 cases: 739 comparisons with closed-form solutions or published benchmark
+`concursus verify` runs 134 cases: 743 comparisons with closed-form solutions or published benchmark
 values, and 44 conservation identities, which are counted apart because they hold on any mesh.
 `concursus verify --report report.md` writes the table. Every case names its source, and the manual lists
 all of them in `docs/reference/verification.md`. 37 cases came with the first build, 25 with
-light and radio-frequency heating, 7 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 6 with polymers, 1 with strong natural convection, 9 from published test problems and exact solutions (a cavity driven by its
+light and radio-frequency heating, 7 with radiation between surfaces, 4 with waves in flat layers, 10 with porous particles and isotherm fitting, 6 with polymers, 1 with strong natural convection, 9 from published test problems and exact solutions (a cavity driven by its
 lid, a flag behind a cylinder, four NAFEMS tests and others), and the rest from an
 independent audit, which also broke the code on purpose in
 50 places to see which errors the suite would catch: 31 of 50 at first, 48 of 50 now. The full suite
@@ -153,7 +153,7 @@ caught, and all 33 once two more checks were written. Compared with one microwav
 repository (Curet et al. 2008), it matched a thawed block and warmed a frozen one about 10 % too slowly.
 
 The column cases compare porous particles with Crank's solution for a stirred jar, a separate scipy
-solve of a jar at trace level with a Freundlich isotherm, the exact transfer function for a linear isotherm, CADET-Core 5.2 (Langmuir, and two competing solutes) and the pore and
+solve of a jar at trace level with a Freundlich isotherm and of one with a steep isotherm and surface diffusion only, the exact transfer function for a linear isotherm, CADET-Core 5.2 (Langmuir, and two competing solutes) and the pore and
 surface diffusion model of the US EPA (Freundlich). Outlet curves agree within 0.0015 of the feed.
 The isotherm fits reproduce the certified values of a NIST reference data set and the intervals of
 R. In 750 made-up data sets the 95 % intervals held the true constant 92 to 96 % of the time. These

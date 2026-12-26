@@ -2,13 +2,13 @@
 
 # Verification cases
 
-The 133 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
+The 134 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
 
 None of these answers is a measurement. There are three kinds:
 
 - **exact** (113 cases): a formula or series that solves the same equations
 - **benchmark** (11 cases): numbers published for a test problem
-- **program** (9 cases): another program, or the same equations solved in a separate way
+- **program** (10 cases): another program, or the same equations solved in a separate way
 
 The numbers in the last column are the [sources](#sources) below the table.
 
@@ -119,6 +119,7 @@ The numbers in the last column are the [sources](#sources) below the table.
 | `porous_column_displacement` | A strongly held solute pushes a weakly held one out ahead of itself | `porous_bed` | exact | Theory of coherent fronts (Helfferich and Klein 1970): the plateau between the two fronts from the mass balance over the second one, for Freundlich isotherms with one exponent n in ideal adsorbed solution theory, q_i = K_i c_i S^(n - 1) with S = sum of K_j c_j | 67, 68 |
 | `porous_column_freundlich` | Carbon column at trace level, Freundlich isotherm, months long | `porous_bed` | program | US EPA Water Treatment Models, pore and surface diffusion model (PSDM, Python), 14 radial and 7 axial points, 8 elements | 69 |
 | `trace_jar_freundlich` | Uptake from a stirred jar at trace level, Freundlich isotherm, in two units | `porous_bed` | program | Mass balance with film diffusion only, one ordinary differential equation integrated by scipy (LSODA, 1e-12) | 34, 39 |
+| `steep_jar_surface_diffusion` | Uptake from a stirred jar into grains with surface diffusion only, steep Freundlich isotherm | `porous_bed` | program | Finite volumes over the radius of the grain (200 shells, finer toward the surface) with the loading as unknown, integrated by scipy (BDF, 1e-7) | 34, 39 |
 | `isotherm_columns` | Breakthrough width for the isotherms with more parameters | `packed_bed` | exact | Constant-pattern front for linear driving force uptake: k dt = dq / (q*(c) - q) with q = q0 c/c0, by quadrature | 35, 34 |
 | `isotherm_fit` | Fitted isotherm constants and their uncertainty |  | benchmark | NIST Statistical Reference Datasets, Misra1d (certified values); R 4 nls and confint (profile intervals) on the Puromycin data of Bates and Watts (1988) | 70, 71 |
 | `radiating_cylinders` | Radiation across the gap between two rings that also conduct | `heat`, `surface_radiation` | exact | Long concentric cylinders, grey and diffuse: Q = sigma 2 pi r1 (T1^4 - T2^4)/(1/e1 + (r1/r2)(1/e2 - 1)), in series with Q = 2 pi k dT/ln(ro/ri) in each ring (Incropera and DeWitt, Modest). With an emissivity that depends on temperature the same equations hold with its value at the surface | 17, 50 |
