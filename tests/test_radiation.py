@@ -9,7 +9,7 @@ from concursus.model import Model
 from concursus.results import Result
 from concursus.solver import solve
 from concursus.validate import validate
-from concursus.viewfactors import exchange_areas
+from concursus.viewfactors import Trapped, exchange_areas
 
 
 def wall(a, b, n, normal):
@@ -253,3 +253,67 @@ def test_the_newton_step_is_right_beside_porous_particles():
     back = y.backsolve(slope)
     for f, sl in zip(y.fields, y.slices):
         assert np.linalg.norm(back[sl] - step[sl]) < 1e-5 * np.linalg.norm(step[sl]), f.name
+
+
+def test_mirrors_keep_reciprocity_and_lose_nothing(monkeypatch):
+    # a closed L-shaped room with polished walls of different reflectivity, whole and as one half of a symmetric room
+    corners = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]
+    walls = []
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        d = np.subtract(b, a) / np.linalg.norm(np.subtract(b, a))
+        walls.append(wall(a, b, 4, (-d[1], d[0])))
+    P, n, w = pieces(*walls)
+    rho = np.array([0.9, 0, 0.5, 0.3, 0, 0.7])[w]
+    S, lost, opening = exchange_areas(P, n, np.ones(len(P), bool), specular=rho)
+    length = np.linalg.norm(P[:, 1] - P[:, 0], axis=1)
+    assert np.allclose(S, S.T) and lost.max() == 0 and opening.max() < 1e-10
+    assert np.allclose(S @ (1 - rho), length, rtol=2e-3)
+    # what is cut off a beam that has bounced often goes to the last mirror it met, so cutting early loses nothing either
+    monkeypatch.setattr("concursus.viewfactors.LITTLE", 0.2)
+    S, _, _ = exchange_areas(P, n, np.ones(len(P), bool), specular=np.full(len(P), 0.8))
+    assert 0.2 * S.sum() == pytest.approx(length.sum(), rel=1e-3)
+    monkeypatch.undo()
+    keep = w != 5                                                      # the wall at x = 0 becomes a symmetry line
+    S, lost, opening = exchange_areas(P[keep], n[keep], np.ones(keep.sum(), bool), [(0, 0.0)], rho[keep])
+    assert np.allclose(S @ (1 - rho[keep]), length[keep], rtol=2e-3) and opening.max() < 1e-10
+
+
+def test_what_leans_over_a_mirror_from_behind_is_not_seen_in_it():
+    # Floor and ceiling mirror, 1 apart. One long slanted piece passes the end of the mirror and leans over its back, facing
+    # up. The image of the floor lies above it, so without care the piece would stand between the image and the mirror
+    floor, mirror = wall((0, 0), (1, 0), 10, (0, 1)), wall((0, 1), (1, 1), 10, (0, -1))
+    P, n, w = pieces(floor, mirror, wall((1.25, 0.7), (0.6, 1.675), 1, (0.832, 0.555)))
+    S, _, opening = exchange_areas(P, n, np.ones(len(P), bool), specular=0.5 * (w == 1))
+    P, n, w2 = pieces(floor, mirror)
+    alone, _, _ = exchange_areas(P, n, np.ones(len(P), bool), specular=0.5 * (w2 == 1))
+    assert S[w == 0][:, w == 2].max() == 0
+    assert np.allclose(S[w < 2][:, w < 2], alone, atol=1e-12)
+
+
+def test_no_mirror_share_changes_nothing():
+    P, n, w = pieces(wall((0, 0), (1, 0), 4, (0, 1)), wall((0, 0.5), (1, 0.5), 4, (0, -1)))
+    for a, b in zip(exchange_areas(P, n, w < 2), exchange_areas(P, n, w < 2, specular=np.zeros(8))):
+        assert np.array_equal(a, b)
+
+
+def test_light_between_perfect_mirrors_is_refused_not_followed_for_ever(monkeypatch):
+    monkeypatch.setattr("concursus.viewfactors.BOUNCES", 50)
+    P, n, w = pieces(wall((0, 0), (1, 0), 4, (0, 1)), wall((0, 0.5), (1, 0.5), 4, (0, -1)))
+    with pytest.raises(Trapped):
+        exchange_areas(P, n, w < 2, specular=np.ones(8))
+
+
+def test_mirror_reflectivity_is_checked():
+    for spec, e, message in ((1.2, 0.8, "between 0 and 1"), (0.3, 0.8, "more than 1"), (0.7, "0.2 + 2e-4*T", "more than 1")):
+        s = gap(tamb=300)
+        s["physics"][1]["boundaries"]["f1"].update(specular=spec, emissivity=e)
+        with pytest.raises(ExprError, match=message):
+            solve(Model(s))
+
+
+def test_a_polygon_drawn_clockwise_is_meshed():
+    # Netgen refused such a face, or never came back from it when the corner was a notch
+    m = Model({"geometry": {"dim": 2, "shapes": [{"kind": "polygon", "points": [[-1, 1], [0, 0], [1, 1], [1, -1], [-1, -1]],
+                                                  "domain": "a"}]},
+               "mesh": {"h": 0.5}, "materials": {"all": {"k": 1}}, "physics": [{"type": "heat"}]})
+    assert m.mesh.ne > 0

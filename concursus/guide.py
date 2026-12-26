@@ -266,6 +266,10 @@ together with the heat equation. The space between the bodies is left empty, or 
 - Meshed gas. If the space between the bodies is a domain, give the opaque bodies as `domains`,
   because radiation starts at their side of the interface.
 - `mirror_x: 0` or `mirror_y: 0` completes a model that is one half of a symmetric arrangement.
+- Polished metal. Surfaces reflect evenly in all directions unless `specular` gives the share that is
+  reflected as from a mirror: {type: surface, emissivity: 0.26, specular: 0.6} keeps 0.26, mirrors
+  0.60 and scatters the other 0.14. It is a plain number. Flat mirrors are exact on any mesh. For a
+  curved one that focuses, mesh the mirror and what it shines on finely, and check with a finer mesh.
 - Names for outputs on a listed boundary: q_rad the net heat radiated away in W/m2 (negative where
   the surface is heated), G_rad what arrives, J_rad what leaves.
 - Mesh. Each boundary element has one value of G, so refine surfaces that see a strong contrast, such

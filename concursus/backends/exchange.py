@@ -3,11 +3,14 @@
 Every radiating boundary element K holds one value G_K of the irradiation. The emitted power e(T) and the
 emissivity a(T) are averaged over each element, and all G follow from the temperatures at once:
 
-    (I - F (1 - a)) G = F e + c,    c what comes from the surroundings.
+    (I - F (1 - a - r)) G = F e + c,    c what comes from the surroundings.
+
+r is the share a surface reflects like a mirror. F then also counts what is seen by way of the mirrors, so it depends
+on r, which has to be a fixed number.
 
 So G is no unknown of the finite element system. The boundary term a (sigma T^4 - G) is assembled like any other,
 with G as a given function. Its Jacobian A misses how G follows T. That part is C H D: D (elements x unknowns) is
-how the net radiated power of each element changes with the solution, H = (I - F (1 - a))^-1 F, and C is how G
+how the net radiated power of each element changes with the solution, H = (I - F (1 - a - r))^-1 F, and C is how G
 enters the heat equation. A Newton step solves (A + C H D) x = r with one factorisation of A and a small
 iteration on y = D x, whose size is the number of radiating elements.
 """
@@ -20,7 +23,7 @@ import scipy.sparse as sp
 
 from ..expr import ExprError
 from ..physics.base import Context, is_zero
-from ..viewfactors import exchange_areas
+from ..viewfactors import Trapped, exchange_areas
 
 # One rule for every term on a radiating boundary, so that what leaves one surface is what the others receive
 RULE = {ng.SEGM: ng.IntegrationRule(ng.SEGM, 9)}
@@ -32,7 +35,7 @@ class Exchange:
         self.s, self.ph, self.mesh = system, ph, system.mesh
         self.space = ng.SurfaceL2(self.mesh, order=0)
         self.G = ng.GridFunction(self.space)
-        self.dofs, self.area, self.F, self.opening = self._geometry()
+        self.dofs, self.area, self.F, self.opening, self.specular = self._geometry()
         self.key, self.fixed = None, None
 
     # ---- geometry, once per mesh
@@ -40,7 +43,8 @@ class Exchange:
         m, ph = self.s.model, self.ph
         mirrors = tuple(ph.mirrors())
         kept = m.__dict__.setdefault("_exchange", {})
-        key = (tuple(ph.conditions), tuple(ph.domains), mirrors, ph.closed)
+        rho = {b: ph.specular(b) for b in ph.conditions}
+        key = (tuple(rho.items()), tuple(ph.domains), mirrors, ph.closed)
         if key in kept:
             return kept[key]
         P, normals, seen, dofs, names = [], [], [], [], []
@@ -56,14 +60,21 @@ class Exchange:
                     P.append(pts), normals.append(near[0]), seen.append(listed), names.append(b)
                     dofs.append(self.space.GetDofNrs(el)[0])
         P, normals, seen = np.array(P), np.array(normals), np.array(seen)
-        names = np.array(names)[seen]
+        every, names = names, np.array(names)[seen]
         lines = [(i, at / m.geometry.unit) for i, at in mirrors]
         for i, at in lines:
             lo, hi = P[..., i].min(), P[..., i].max()
             if lo < at - 1e-6 * (hi - lo) and hi > at + 1e-6 * (hi - lo):
                 raise ExprError(f"{ph.label}: the model reaches across its own mirror plane at {'xy'[i]} = "
                                 f"{at * m.geometry.unit:g} m. Model one side only.")
-        S, lost, opening = exchange_areas(P, normals, seen, lines)
+        spec = np.array([rho.get(b, 0.0) for b in every])
+        bend = self._bend(every, P, normals) if spec.any() else None
+        try:
+            S, lost, opening = exchange_areas(P, normals, seen, lines, spec, bend)
+        except Trapped:
+            raise ExprError(f"{ph.label}: radiation runs to and fro between perfect mirrors without end. Give them a mirror "
+                            "reflectivity a little below 1.") from None
+        spec = spec[seen]
         dofs = np.array(dofs)[seen]
         chord = np.linalg.norm(P[seen, 1] - P[seen, 0], axis=1)
         one = ng.LinearForm(self.space)
@@ -83,13 +94,32 @@ class Exchange:
         # Every row should add up to what is not lost to the outside. Curvature and shadow edges leave it off by a
         # little: scale rows and columns alike, and leave the last remainder on the element itself.
         goal, d = np.maximum(area - away, 0.0), np.ones(len(S))
+        kept_back = 1.0 - spec                  # what a mirror passes on is already counted where it ends up
         for _ in range(100):
-            row = d * (S @ d)
+            row = d * (S @ (d * kept_back))
             d = d * np.sqrt(np.divide(goal, row, out=np.ones(len(d)), where=row > 0.01 * area))
         S = S * d * d[:, None]
-        S[np.diag_indices(len(S))] += area - S.sum(axis=1) - away
-        kept[key] = dofs, area, S / area[:, None], away / area
+        rest = area - S @ kept_back - away
+        S[np.diag_indices(len(S))] += np.divide(rest, kept_back, out=np.zeros(len(S)), where=kept_back > 0)
+        kept[key] = dofs, area, S / area[:, None], away / area, spec
         return kept[key]
+
+    def _bend(self, names, P, normals):
+        """The true normals at both ends of every piece: a curved piece turns between them."""
+        out = np.repeat(normals[:, None], 2, axis=1)
+        at = 0
+        for b in dict.fromkeys(names):
+            for el, pts in zip(self.mesh.Boundaries(b).Elements(), self.s.model._boundary_facts(b)["points"]):
+                if at < len(P) and names[at] == b and np.array_equal(P[at], pts):
+                    trafo = self.mesh.GetTrafo(el)
+                    for s in (0.0, 1.0):
+                        q = trafo(s, 0, 0)
+                        t, x = np.array(q.jacobi).reshape(-1), np.array(q.point)[:2]
+                        n = np.array([t[1], -t[0]]) / np.linalg.norm(t)
+                        end = int(np.argmin(np.linalg.norm(pts - x, axis=1)))
+                        out[at, end] = n if n @ normals[at] > 0 else -n
+                    at += 1
+        return out
 
     # ---- the irradiation that belongs to the current temperatures
     def _sides(self):
@@ -132,7 +162,11 @@ class Exchange:
         now = {k: self._means(fn) if self.fixed[k] is None else self.fixed[k] for k, fn in self._parts().items()}
         a = now["emissivity"]
         if self.lu is None or self.fixed["emissivity"] is None:
-            M = np.eye(len(a)) - self.F * (1.0 - a)
+            even = 1.0 - a - self.specular
+            if even.min() < -1e-9:
+                raise ExprError(f"{ph.label}: emissivity and mirror reflectivity add up to {1 - even.min():.3g} somewhere, "
+                                "more than 1")
+            M = np.eye(len(a)) - self.F * even
             if ph.closed and np.all(a < 1e-12):
                 raise ExprError(f"{ph.label}: every surface reflects everything, so nothing sets the radiation")
             self.lu = sl.lu_factor(M)
