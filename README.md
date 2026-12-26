@@ -9,6 +9,9 @@ the command line, which is built so that scripts and AI agents can use it, and i
 Windows and Linux from pip wheels. The finite element work is done by
 [NGSolve/Netgen](https://ngsolve.org).
 
+The [manual](docs/README.md) starts with installing and a first model, and has a chapter for every kind of
+physics with its equations, assumptions and limits.
+
 ## Install
 
     git clone https://github.com/brandonbtm29/Concursus.git
@@ -254,7 +257,11 @@ roughly 0.1 to 0.75 percent in the transport checks. Tighten `tol` when a number
     concursus/backends/      the solver backend (NGSolve)
     concursus/verification/  the verification cases
     concursus/examples/      example models
-    tests/                   pytest: verification, examples, command line
+    docs/                    the manual, with reference pages written by docs/generate.py
+    tests/                   pytest: verification, examples, command line, manual
+
+After changing a setting, a shape, a command, an example or a verification case, run `python docs/generate.py`.
+`tests/test_manual.py` checks the manual against the program.
 
 Research data does not belong in this repository.
 

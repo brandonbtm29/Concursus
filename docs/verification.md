@@ -1,0 +1,70 @@
+# What has been checked
+
+There are three different questions, and a yes to one is not a yes to the next.
+
+1. **Are the equations solved correctly?** This is what the verification suite tests, by comparing with known solutions.
+2. **Do the equations describe the real thing?** Only a comparison with a measurement can tell, and there are few of those.
+3. **Is your model right?** The mesh, the properties and the conditions are yours to check, with [`concursus refine`](results.md#is-the-mesh-fine-enough),
+   [the balance](results.md#the-balance) and an estimate by hand.
+
+## Run the checks yourself
+
+```sh
+concursus verify --fast
+concursus verify kirsch --detail
+concursus verify --report report.md
+concursus crosscheck
+```
+
+The suite has [115 cases](reference/verification.md): 649 comparisons with closed-form or published values and 41 conservation checks. The
+full suite takes about 10 minutes. `--fast` leaves out the slowest four. `crosscheck` solves 11 problems that have no closed-form answer a second
+time with another program, scikit-fem. All 33 numbers agree within 0.15 %.
+
+To find out what the suite would miss, an independent audit broke the code on purpose in 50 places. The suite noticed 31 of them at first and
+47 after it was extended. The light, radiation and wave modules went through similar tests. The column cases have not.
+
+The suite mostly uses order 3 and tight time tolerances. At the default settings the same cases are typically within 1 %, and a few are worse on
+coarse meshes. The lift on a cylinder in a flow is off by 5 %.
+
+## Module by module
+
+| Module | Compared with known solutions | Compared with measurements |
+|---|---|---|
+| `heat` | yes, also in 3D and with radiation to a room | no |
+| `flow` | yes, laminar: channels, pipes, a cylinder at Reynolds number 20, natural convection | no |
+| `darcy`, `species`, `state`, `pde` | yes | no |
+| `packed_bed`, `porous_bed` | yes, and with CADET-Core and the EPA's column model | **no measured column** |
+| isotherm fitting | yes, NIST reference data and R | does not apply |
+| `solid` | yes, small and large deflection, vibration | no |
+| `currents`, `electrostatics` | yes | radio-frequency heating of flour, one experiment |
+| `magnetic` | yes, with constant permeability | no |
+| `beam`, `diffuse_light` | yes | three experiments on light-cured resin |
+| `surface_radiation` (infrared) | yes | **no** |
+| `waves` (microwaves, thin films) | yes | **no** |
+
+One example, the cure of a laminate, agrees with a COMSOL model within 5 %. The laminate's thickness was fitted for that.
+
+## The few measurements
+
+These comparisons were made outside the repository, and their data are not in it.
+
+- **Cure height of a thiol-ene resin** (Vitale et al. 2015): within 0.04 mm rms over 17 doses. The authors had fitted the material values to the
+  same experiment.
+- **Temperature in a 6 mm acrylate layer during cure** (Ericson et al. 2026): within 8 to 9 K rms at two depths. Near the surface the calculated
+  peak is about 20 K too high, which the authors put down to evaporation.
+- **Peak temperature of dental resin** (Mucci et al. 2009): 6 to 8 K too high, with the contact to the lamp not described.
+- **Flour heated at 27 MHz** (Tiwari et al. 2011): layer averages within 2.3 K after 3 minutes. The authors had chosen the voltage to fit, and it
+  only fits when read as a peak value.
+
+## Not checked, so take care
+
+- **3D flow** with inertia, heat or species. Simple ducts, pipes, conduction and bending are checked in 3D.
+- **Flow in time** beyond the start-up of a channel. Vortex shedding has not been checked.
+- **Flow above a Reynolds number of a few hundred.** There is no turbulence model. Flows that had to be raised in steps can be wrong on a coarse mesh.
+  A pipe bend at Reynolds number 400 gave an inlet pressure of 0.60 Pa with 4,500 unknowns, 1.47 with 16,900 and 1.53 with 27,700.
+- **Viscosity that varies** in a flow that is not parallel, slip on curved walls, ions carried by a flow, and saturating magnetic materials.
+- **Packed columns in 2D** have only been compared with the 1D model.
+- **Heat released by porous particles**, and the correlations for film and dispersion in `adsorption_column`.
+- **The examples.** They run and they conserve. Apart from the cylinder benchmark and the laminate their numbers have not been compared with anything.
+
+The limits of each module are at the end of its chapter.

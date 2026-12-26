@@ -1,0 +1,21 @@
+# Changes in meaning
+
+A model file can give another answer after an update, because a fault was fixed or a rule was made clearer. Those cases are listed here, newest
+first. New features are not. If you have a result from before one of these changes and the model uses what it names, run it again.
+
+| Since | What changed | Before |
+|---|---|---|
+| 26 Dec 2026 | In a bed or jar without a feed concentration, steep isotherms (`freundlich`, `sips`, `toth`, `redlich_peterson`) are rounded near zero in proportion to the starting concentration. | The rounding was fixed at 1e-6 mol/m³. A jar that started near or below that gave **wrong uptake without a warning**. |
+| 25 Dec 2026 | Steady models solve electric currents, and fields with a frequency, by themselves before everything together. | Joule heating with a conductivity that depends on temperature often stopped with an error. **With a ramp it could end at a wrong answer** without a warning. |
+| 25 Dec 2026 | A result carries a warning when a temperature falls below 0 K or a balance is open by more than 10 %. | There was no warning. |
+| 25 Dec 2026 | A steady flow that does not converge is raised in steps and carries a warning. | It stopped with an error. |
+| 25 Dec 2026 | 3D flows above about 50,000 unknowns use the iterative solver. | They were solved directly. The answers agree within the solver's tolerance. |
+| 25 Dec 2026 | A comparison can be used as a number in a formula, as in `180*(r < 5e-3)`. | On a mesh this gave **wrong values without a message**. |
+| 25 Dec 2026 | `4 <= 4` and `4 >= 4` with plain numbers are true. | They were false. |
+| 25 Dec 2026 | A unit belongs to the quantity right before it, so `1/5[mm]` is 1/(5 mm) = 200 1/m. | It was read as (1/5) mm = 0.0002 m. |
+| 25 Dec 2026 | `2[mm]^2` is refused because it can be read in two ways. Write `2[mm^2]`. | It was accepted. |
+| 25 Dec 2026 | 3D models above about 150,000 unknowns use the iterative solver. | They were solved directly. |
+| 24 Dec 2026 | `inflow` on an open boundary such as an outlet counts what the flow carries. | It gave a number near zero there. |
+
+The changes to comparisons and units deserve a search through your own files. Look for a comparison inside a formula, and for a division by a number
+with a unit. For Joule heating, look at the balance of `T` in the old result.

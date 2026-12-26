@@ -1,0 +1,75 @@
+# The window
+
+```sh
+concursus gui fin.yaml
+```
+
+The window edits the model file and starts the same commands you would type. Nothing is stored anywhere else. You can edit a
+file in the window today and with a text editor tomorrow, and your comments stay in place.
+
+![The Model workspace with the fin of the first chapter](images/window-model.png)
+
+## The top bar
+
+| Control | What it does |
+|---|---|
+| File | Open, Save, Save as, Undo, Redo, Add the app icon, Update Concursus |
+| New from an example... | opens a copy of an example, with its comments |
+| Model, Results | the two workspaces, Ctrl+1 and Ctrl+2 |
+| Find a setting | jumps to any setting by name, Ctrl+K |
+| Check | lists everything that needs fixing, Ctrl+E |
+| Refine mesh | solves on finer meshes and shows how far the outputs move |
+| Sweep | runs a sweep saved in the file, or makes a new one |
+| Stop | ends the run and keeps what was computed so far, Ctrl+. |
+| Run | saves the file, solves, and keeps the result, Ctrl+R |
+
+On a Mac, press Cmd where this page says Ctrl.
+
+## The Model workspace
+
+**The tree** on the left shows the file section by section. A green dot is a part that is set and in order, a hollow one a
+part left at its defaults. Red and orange dots have a problem or a warning. Right-click a part, or press Add, to put in a
+parameter, a material, a physics module, a boundary condition, a study step, an output, a view or a sweep.
+
+**The form** in the middle shows the settings of whatever is selected in the tree. Every field takes a number, a formula or
+a parameter name, and the unit beside it is the one a plain number is read in. A change goes into the file at once and is one
+step of Undo.
+
+**The shape** on the right turns with the mouse in 3D models. Tick Names to see what the boundaries are called and Mesh to
+see the elements. The selected boundary is orange. Clicking a face takes you to the setting that uses it.
+
+![A 3D model, with the heated face selected](images/window-3d.png)
+
+**The Model file** tab beside it is the whole file as text. Typing there and typing in a form have the same effect. A list
+of shapes can only be edited here, because there is no form for it yet.
+
+**Along the bottom** are the problems found, the log, the progress of a run with its convergence, and the commands that were
+run. The corner on the right shows the lines of the file that belong to the selected part, and below them the command that
+makes the same change from a terminal.
+
+## The Results workspace
+
+![The Results workspace with two views of a flow](images/window-results.png)
+
+Every run started in the window is kept in a folder beside the model file, `fin.runs` for `fin.yaml`. They are listed under
+**Runs** with what was changed. Tick Compare on a second run to see the two side by side. Right-click a run to rename or
+delete it. Deleting removes its folder for good.
+
+**Views** are the pictures. Add a view offers a heat map, a slice or surface of a 3D model, a line graph along a cut, a value at
+a point over time, the outputs over time, the shape, and a map of a sweep. A view you want to keep with the model gets a tick
+at "Keep this view in the model file".
+
+**Colour range** decides what the colours span. All times keeps one scale while you step through time, which is what you want
+for comparing. This time fits the scale to the moment shown.
+
+The bar below the pictures steps through the stored times of a time-dependent run or plays them. Above are the layouts with
+one, two or four panes, and buttons that save pictures, an animation, or files for ParaView.
+
+**Numbers** holds the named outputs, the balances, and a table of every kept run that can be saved as CSV.
+
+## Not there yet
+
+- There is no guided set-up for a new model. Start from an example.
+- A part of a model cannot be switched off. Delete it and use Undo, or keep a copy of the file.
+- The 3D view has no clipping plane, and pointing at it does not read a value. Use a slice, or a point view.
+- The convergence graph stays empty in time-dependent runs.
