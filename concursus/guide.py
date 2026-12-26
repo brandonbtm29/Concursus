@@ -340,7 +340,8 @@ See the example microwave_heating, whose sweep moves the slab away from a metal 
 
 ADSORPTION COLUMNS
 
-Start from one of three examples. `adsorption_column` takes what is known at the bench (column size,
+Start from one of four examples. `adsorption_jar` is a batch test: a mass of adsorbent in a stirred
+bottle, with what is left in the liquid over time. `adsorption_column` takes what is known at the bench (column size,
 dry mass, flow, particle size, feed), solves along the length only and needs seconds.
 `porous_column_2d` adds the ports, the end spaces and the flow through them. `packed_column` is the
 same column with the simpler uptake law.
@@ -368,8 +369,10 @@ particle size or diffusivity is known or is the question, `packed_bed` when k wa
   isotherms. A steep one makes a sharp front inside the particle: with b*c0 = 50 five points were off by
   up to 0.014 and ten by 0.003. Raise n_r to 10 and compare. The first hundredth of the uptake in a
   batch test needs more points as well.
-- A jar instead of a column: velocity: none, eps the liquid fraction of the volume, any small line
-  as the geometry, and initial: {c: c0}. The result is the uptake curve of a well stirred batch test.
+- A jar instead of a column (example adsorption_jar): velocity: none, eps the liquid fraction of the
+  volume, any small line as the geometry, and initial: {c: c0}. The result is the uptake curve of a well
+  stirred batch test. Once nothing moves any more, the balance divides rounding by rounding and its gap
+  means nothing: compare the loading with what the liquid has lost.
 - Washing out: cp_start sets the liquid in the pores at the start, with the loading in equilibrium.
 - Open liquid: particles_in: bed leaves the end spaces empty. Glass wool or a frit is a domain
   without particles with its own eps, and its own permeability in the flow physics.

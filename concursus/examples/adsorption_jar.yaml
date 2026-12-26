@@ -1,0 +1,51 @@
+name: Stirred jar with porous grains, from lab numbers
+notes: >
+  A batch test: a known mass of adsorbent in a stirred bottle, sampled over time. Type in what is known at
+  the bench (volume, dry mass, grain size, starting concentration) and read off what is left in the liquid.
+  The jar is well mixed, so the geometry is only a short line that carries no meaning. The solute crosses the
+  liquid film, then diffuses into the pores and along their walls. Amounts are in mol; with ug everywhere
+  (ug/m3 is ng/L, ug/kg) nothing else changes. The constants are illustrative: the isotherm comes from
+  `concursus isotherm data.csv --into model.yaml`, the film coefficient from the first hour of a test.
+geometry:
+  template: line
+  params: {L: "10[mm]"}
+parameters:
+  # measured at the bench
+  V_liquid: "250[mL]"
+  m_dry: "10[mg]"
+  d_p: "60[um]"
+  c_start: "1e-5"                                 # mol/m3
+  # the adsorbent and the solute
+  rho_part: "800"                                 # dry mass per volume of particle, kg/m3
+  eps_part: "0.6"
+  k_film: "2e-5"                                  # m/s
+  D_pore: "1e-10"                                 # m2/s, per area of particle
+  D_surf: "1e-15"                                 # m2/s, along the pore walls
+  # worked out from the above
+  V_part: "m_dry/rho_part"
+  eps_jar: "V_liquid/(V_liquid + V_part)"
+mesh: {h: "10[mm]"}
+physics:
+  - type: porous_bed
+    solute: c
+    velocity: none
+    eps: eps_jar
+    R_p: d_p/2
+    rho_p: rho_part
+    eps_p: eps_part
+    D_p: D_pore
+    D_s: D_surf
+    k_f: k_film
+    n_r: 10
+    isotherm: freundlich
+    Kf: 0.25                                      # mol/kg (m3/mol)^nf
+    nf: 0.5
+    initial: {c: c_start}
+study: {type: transient, t_end: "2[day]", n_out: 60}
+outputs:
+  c_left: {kind: average, expr: c}
+  left_over: {kind: formula, expr: "c_left/c_start"}
+  loading: {kind: average, expr: q_c}
+  loading_from_the_liquid: {kind: formula, expr: "(c_start - c_left)*V_liquid/m_dry"}
+plots:
+  - {kind: history, names: [left_over], file: uptake}

@@ -72,7 +72,22 @@ class PackedBed(Physics):
                 v = bc.get("c_in", bc.get("c"))
                 if v not in (None, "", 0, "0"):
                     return ctx.ev(v)
+        for v in self.starts():                         # a jar has no feed: what it starts with sets the scale
+            if v not in (None, "", 0, "0") and self._constant(ctx, v):
+                return ctx.ev(v)
         return 1.0
+
+    def starts(self):
+        """Concentrations at the start."""
+        return [self.initial().get(self.c)]
+
+    @staticmethod
+    def _constant(ctx, v):
+        """A plain positive number, so not a pattern in space that is zero somewhere."""
+        try:
+            return float(ctx.model.number(v)) > 0
+        except (ExprError, TypeError, ValueError):
+            return False
 
     def residual(self, ctx):
         c, q = self.c, self.q
@@ -166,7 +181,7 @@ class PorousBed(PackedBed):
     ]
     bcs = PackedBed.bcs
     verified_by = ("stirred_jar", "porous_column_linear", "porous_column_langmuir", "porous_column_two_solutes",
-                   "porous_column_freundlich")
+                   "porous_column_freundlich", "trace_jar_freundlich")
 
     def __init__(self, spec, model):
         super().__init__(spec, model)
@@ -198,6 +213,9 @@ class PorousBed(PackedBed):
             out.setdefault(f, start)
             out.setdefault(q, f"qstart_{self.c}")
         return out
+
+    def starts(self):
+        return [super(PorousBed, self).initial().get(self.c), self.get("cp_start")]
 
     # ---- the isotherm at one point along the radius
     def q_star(self, ctx, c=None, at=None):
