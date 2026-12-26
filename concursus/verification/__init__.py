@@ -85,7 +85,11 @@ def run_all(names=None, slow=True, echo=None):
 
 
 def load():
-    from . import em, flow, heat, solid, transport, extended, light, photochem, diffuse, columns, radiation, waves  # noqa: F401  (registers the cases)
+    from . import em, flow, heat, solid, transport, extended, light, photochem, diffuse, columns, radiation, waves
+    # importing registers the cases; the same order whichever of these was imported first
+    order = [m.__name__ for m in (em, flow, heat, solid, transport, extended, light, photochem, diffuse, columns, radiation, waves)]
+    for name in sorted(CASES, key=lambda n: order.index(CASES[n].fn.__module__)):
+        CASES[name] = CASES.pop(name)
 
 
 def quiet(spec, **kw):

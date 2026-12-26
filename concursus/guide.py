@@ -365,6 +365,8 @@ particle size or diffusivity is known or is the question, `packed_bed` when k wa
   describe porous_bed` gives the formulas. c is in mol/m3 and q in mol/kg, or g/m3 and g/kg throughout.
 - Several solutes: one porous_bed each, with the same eps, R_p, rho_p and n_r. They compete when
   each has isotherm: custom and a q_star that names the others, such as "qa*ba*a/(1 + ba*a + bb*b)".
+  Freundlich with one exponent n: "Ka*a*((a + r*b)^2 + tiny^2)^((n - 1)/2)" and "Kb*b*(...)", r = Kb/Ka,
+  tiny about 1e-4 of the feed. Without the square the sum can dip below zero and the time step collapses.
 - Points along the radius. n_r is 5 by default, good to about 0.001 of the feed for moderate
   isotherms. A steep one makes a sharp front inside the particle: with b*c0 = 50 five points were off by
   up to 0.014 and ten by 0.003. Raise n_r to 10 and compare. The first hundredth of the uptake in a

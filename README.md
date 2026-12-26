@@ -115,10 +115,10 @@ plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a 
 
 ## What has been verified, and what has not
 
-`concursus verify` runs 115 cases: 649 comparisons with closed-form solutions or published benchmark
-values, and 41 conservation identities, which are counted apart because they hold on any mesh.
+`concursus verify` runs 116 cases: 654 comparisons with closed-form solutions or published benchmark
+values, and 43 conservation identities, which are counted apart because they hold on any mesh.
 `concursus verify --report report.md` writes the table. 37 cases came with the first build, 25 with
-light and radio-frequency heating, 5 with radiation between surfaces, 4 with waves in flat layers, 8 with porous particles and isotherm fitting, 1 with strong natural convection, and the rest from an
+light and radio-frequency heating, 5 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 1 with strong natural convection, and the rest from an
 independent audit, which also broke the code on purpose in
 50 places to see which errors the suite would catch: 31 of 50 at first, 47 of 50 now. The full suite
 takes about 10 minutes; `concursus verify --fast` skips the slowest cases.
