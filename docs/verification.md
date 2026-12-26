@@ -30,9 +30,9 @@ coarse meshes. The lift on a cylinder in a flow is off by 5 %.
 
 | Module | Compared with known solutions | Compared with measurements |
 |---|---|---|
-| `heat` | yes, also in 3D and with radiation to a room | no |
-| `flow` | yes, laminar: channels, pipes, a cylinder at Reynolds number 20, a cylinder with a bar behind it at 100, a driven cavity at 1000, natural convection | no |
-| `darcy`, `species` | yes | salt water pushing into a sand tank: two steady states agree, one does not |
+| `heat` | yes, also in 3D and with radiation to a room | heat carried by air in a closed cube |
+| `flow` | yes, laminar: channels, pipes, a cylinder at Reynolds number 20, a cylinder with a bar behind it at 100, a driven cavity at 1000, natural convection | air in a closed cube: seven of nine points within 2 % |
+| `darcy`, `species` | yes | salt water pushing into a sand tank: two of three steady states agree |
 | `state`, `pde` | yes | no |
 | `packed_bed`, `porous_bed` | yes, and with CADET-Core and the EPA's column model | **no measured column** |
 | isotherm fitting | yes, NIST reference data and R | does not apply |
@@ -52,6 +52,10 @@ These comparisons were made outside the repository, and their data are not in it
 - **A steel strip bent by its own weight and a hanging load** (Beléndez et al. 2003, 2005): six measured tip deflections, up to 0.28 m on a 0.4 m strip,
   within 1.9 %. The stiffness came from the strip's own weight alone, not from the six loads. The strip is 1000 times longer than it is thick, and the
   solver did not converge on it. A thicker, softer strip with the same bending stiffness was solved in its place.
+- **Air in a closed cube with one hot and one cold face** ([Leong et al. 1999](https://doi.org/10.1016/S0017-9310(98)00299-3)), in 3D with nothing
+  fitted. The heat flow was compared at Rayleigh numbers from 10⁴ to 10⁶ with the cube heated from the side, from below and at 45°. Seven of nine
+  points are within 2 %. Heated from below at 10⁴ it is **3.7 % too low**, and heated from the side at 10⁶ it is **2.6 % too high**. Only four
+  of the nine lie within the 95 % limits of the measurement. The other three points of the paper have no settled answer.
 - **Salt water pushing under fresh water in a sand tank** (Goswami and Clement 2007), with the permeability the authors measured. In two of three steady
   states the foot of the wedge is within 1 cm and the flow within 3 %. In the third the foot is **3.4 cm too far** (41.0 cm against 37.6). That state is
   sensitive: half a millimetre in the water level moves the foot by 5 to 7 cm.
@@ -74,7 +78,8 @@ These comparisons were made outside the repository, and their data are not in it
 
 ## Not checked, so take care
 
-- **3D flow** with inertia, heat or species. Simple ducts, pipes, conduction and bending are checked in 3D.
+- **3D flow** with strong inertia or species. Ducts, pipes, conduction and bending are checked in 3D, and slow air currents in a cube
+  are compared with a measurement above.
 - **Flow in time**, beyond the start-up of a channel and one published test of vortices that leave a cylinder (benchmark 2D-3 at Reynolds number up
   to 100, John 2004). That test needed `tol: 1e-5` and a fine mesh: then the largest drag is within 0.1 %, the largest lift within 0.5 % and the pressure
   difference at the end within 0.3 %. The lift still moved by 4 % between the two finest meshes. With `tol: 1e-3` the time steps damped the vortices and the lift came out at less than half. **There was no warning.**

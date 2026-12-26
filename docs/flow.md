@@ -100,7 +100,10 @@ converges slowly.
 - A steady flow that does not converge at once is raised in steps, and the result then carries a warning. **On a coarse mesh such
   an answer can be wrong and look fine.** A pipe bend at Reynolds number 400 gave 0.60 Pa on a coarse mesh and 1.53 Pa on a
   fine one. Always follow the warning with `concursus refine`.
-- 3D flow has been checked in a straight duct and a pipe. With strong inertia, heat or species in 3D it has not.
+- 3D flow has been checked in a straight duct and a pipe, and against measured heat flow through air in a closed cube
+  ([results](verification.md#the-few-measurements)). With strong inertia or species in 3D it has not.
+- Read a heat flow through a face of fixed temperature with an output of `kind: inflow`. In that cube the average of `qx` over the face was still
+  5 % higher at a Rayleigh number of 10⁶ on a mesh where `inflow` had almost settled.
 
 ## Porous flow
 

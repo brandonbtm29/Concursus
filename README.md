@@ -172,8 +172,8 @@ few worse on coarse meshes (lift on the cylinder benchmark is off by 5 %). Use `
 
 Not verified, so treat with care:
 
-- 3D beyond simple cases (conduction, duct and pipe flow, bending). 3D flow with inertia, heat or
-  species has not been compared with anything.
+- 3D beyond simple cases (conduction, duct and pipe flow, bending) and slow air currents in a heated cube. 3D flow with strong
+  inertia or species has not been compared with anything.
 - Time-dependent flow beyond the start-up of channel flow at Reynolds number 150. A time-dependent
   run driven by a pressure inlet fails near Reynolds number 500 (use a velocity inlet, or the
   `stabilise_inflow` option, which sets the total pressure instead). Vortices leaving a cylinder (benchmark 2D-3, John 2004)
@@ -230,10 +230,11 @@ Not verified, so treat with care:
   (Tiwari et al. 2011). The averages of four layers after 3 minutes agree with the measured ones
   within 2.3 K and with the authors' FEMLAB model within 1 K. Two cautions: the authors had
   chosen the voltage to match this experiment, and it only fits when read as a peak value.
-- Solids and porous flow against measurements, beyond two published experiments run outside this repository. A steel strip bent
+- Solids, flow and porous flow against measurements, beyond three published experiments run outside this repository. A steel strip bent
   far by a hanging load (Beléndez et al. 2003, 2005) agrees within 1.9 %, solved as a thicker strip of the same bending stiffness
   because the real one, 1000 times longer than thick, did not converge. Salt water pushing into a sand tank (Goswami and
   Clement 2007) agrees in two of three steady states. In the third the foot of the wedge is 3.4 cm too far, at 41.0 cm.
+  The heat carried by air in a closed cube (Leong et al. 1999) agrees within 2 % at seven of nine points and misses by 3.7 and 2.6 % at two.
 - The example models. They run and conserve, but apart from the cylinder benchmark and the
   laminate cure (compared with a COMSOL model, within 5 %) their numbers have no outside answer.
 - Large models. The direct solver needs a lot of memory for 3D flow (4.8 GB for a pipe bend with 171,000
