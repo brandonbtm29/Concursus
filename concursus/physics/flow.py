@@ -36,7 +36,7 @@ class Flow(Physics):
     ]
     verified_by = ("poiseuille_plane", "poiseuille_pipe", "cylinder_benchmark", "brinkman_channel", "cavity",
                    "power_law_pipe", "duct_3d", "flow_startup", "flow_taylor_couette", "flow_hydrostatic",
-                   "solved_flow_graetz_species", "conjugate_pipe")
+                   "solved_flow_graetz_species", "conjugate_pipe", "lid_cavity", "flag_drag", "power_law_couette")
 
     def __init__(self, spec, model):
         super().__init__(spec, model)

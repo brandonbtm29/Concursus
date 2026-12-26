@@ -115,12 +115,14 @@ plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a 
 
 ## What has been verified, and what has not
 
-`concursus verify` runs 118 cases: 662 comparisons with closed-form solutions or published benchmark
+`concursus verify` runs 127 cases: 702 comparisons with closed-form solutions or published benchmark
 values, and 44 conservation identities, which are counted apart because they hold on any mesh.
-`concursus verify --report report.md` writes the table. 37 cases came with the first build, 25 with
-light and radio-frequency heating, 7 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 1 with strong natural convection, and the rest from an
+`concursus verify --report report.md` writes the table. Every case names its source, and the manual lists
+all of them in `docs/reference/verification.md`. 37 cases came with the first build, 25 with
+light and radio-frequency heating, 7 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 1 with strong natural convection, 9 from published test problems and exact solutions (a cavity driven by its
+lid, a flag behind a cylinder, four NAFEMS tests and others), and the rest from an
 independent audit, which also broke the code on purpose in
-50 places to see which errors the suite would catch: 31 of 50 at first, 47 of 50 now. The full suite
+50 places to see which errors the suite would catch: 31 of 50 at first, 48 of 50 now. The full suite
 takes about 10 minutes; `concursus verify --fast` skips the slowest cases.
 
 The light cases came after that audit and were checked in a similar way. They compare with closed
@@ -170,18 +172,19 @@ few worse on coarse meshes (lift on the cylinder benchmark is off by 5 %). Use `
 
 Not verified, so treat with care:
 
-- 3D beyond simple cases (conduction, duct and pipe flow, bending). 3D flow with inertia, heat or
-  species has not been compared with anything.
+- 3D beyond simple cases (conduction, duct and pipe flow, bending) and slow air currents in a heated cube. 3D flow with strong
+  inertia or species has not been compared with anything.
 - Time-dependent flow beyond the start-up of channel flow at Reynolds number 150. A time-dependent
   run driven by a pressure inlet fails near Reynolds number 500 (use a velocity inlet, or the
-  `stabilise_inflow` option, which sets the total pressure instead). No vortex shedding check.
+  `stabilise_inflow` option, which sets the total pressure instead). Vortices leaving a cylinder (benchmark 2D-3, John 2004)
+  were checked once, outside the suite: with `tol: 1e-5` and a fine mesh the largest drag, the largest lift and the last
+  pressure difference agree within 0.5 %. With `tol: 1e-3` the lift came out at less than half, without a warning.
 - Flow at Reynolds numbers beyond a few hundred. There is no turbulence model. When a steady flow does not
   converge, Concursus raises its inertia and buoyancy in steps by itself. That reaches flows that failed
   before, but it can also return an answer on a mesh that is too coarse: a pipe bend at Reynolds number
   400 gave an inlet pressure of 0.60 Pa with 4,500 unknowns, 1.47 with 16,900 and 1.53 with 27,700. A result
   that needed steps carries a warning, also in the window and in the `--json` output. Compare such a result with a finer mesh (`concursus refine`).
-- Viscosity that varies in a flow that is not parallel, slip on curved walls, charged species with
-  flow, nonlinear magnetic materials.
+- Slip on curved walls, charged species with flow, eddy currents in saturating magnetic materials.
 - Any column against measured data. Packed columns in 2D have only been compared with the 1D model:
   the same curve in even flow, and the same arrival time within 1 % with ports and end spaces.
 - Heat released by porous particles, and the correlations for the film coefficient and the dispersion
@@ -227,6 +230,11 @@ Not verified, so treat with care:
   (Tiwari et al. 2011). The averages of four layers after 3 minutes agree with the measured ones
   within 2.3 K and with the authors' FEMLAB model within 1 K. Two cautions: the authors had
   chosen the voltage to match this experiment, and it only fits when read as a peak value.
+- Solids, flow and porous flow against measurements, beyond three published experiments run outside this repository. A steel strip bent
+  far by a hanging load (Beléndez et al. 2003, 2005) agrees within 1.9 %, solved as a thicker strip of the same bending stiffness
+  because the real one, 1000 times longer than thick, did not converge. Salt water pushing into a sand tank (Goswami and
+  Clement 2007) agrees in two of three steady states. In the third the foot of the wedge is 3.4 cm too far, at 41.0 cm.
+  The heat carried by air in a closed cube (Leong et al. 1999) agrees within 2 % at seven of nine points and misses by 3.7 and 2.6 % at two.
 - The example models. They run and conserve, but apart from the cylinder benchmark and the
   laminate cure (compared with a COMSOL model, within 5 %) their numbers have no outside answer.
 - Large models. The direct solver needs a lot of memory for 3D flow (4.8 GB for a pipe bend with 171,000

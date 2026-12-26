@@ -687,13 +687,18 @@ def cmd_verify(a):
         if a.json:
             return
         print(f"{'PASS' if c.ok else 'FAIL'}  {c.title}  ({c.seconds:.1f} s)" + (f"  {c.error}" if c.error else ""))
+        if a.detail:
+            print(f"        compared with: {c.reference}")
+            for x in c.sources:
+                print(f"        source: {x}")
         if a.detail or not c.ok:
             for k in c.checks:
                 print(f"        {'ok  ' if k.ok else 'BAD '}{k.label}: {k.got:.8g}, reference {k.ref:.8g}, "
                       f"error {k.error:.1e} (allowed {k.tol:g})")
     cases = V.run_all(names, slow=not a.fast, echo=echo)
     if a.json:
-        _json([{"name": c.name, "title": c.title, "physics": c.physics, "reference": c.reference, "passed": c.ok,
+        _json([{"name": c.name, "title": c.title, "physics": c.physics, "reference": c.reference, "kind": c.kind,
+                "sources": c.sources, "passed": c.ok,
                 "seconds": round(c.seconds, 2), "error": c.error,
                 "checks": [{"label": k.label, "computed": k.got, "reference": k.ref, "error": k.error,
                             "allowed": k.tol, "passed": k.ok, "identity": k.identity} for k in c.checks]} for c in cases])

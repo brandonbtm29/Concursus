@@ -252,14 +252,33 @@ def examples():
 
 def verification():
     from concursus import verification as V
+    from concursus.verification import references as R
     V.load()
+    number = {}                                     # works are numbered in the order the table names them
+    for n in V.CASES:
+        for k in R.keys(n):
+            number.setdefault(k, len(number) + 1)
+    count = {k: sum(c.kind == k for c in V.CASES.values()) for k in R.KINDS}
     out = ["# Verification cases\n", f"The {len(V.CASES)} cases of `concursus verify`, each a model solved and compared with a "
            "known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number "
            "of one case. What none of them covers is in the chapter [What has been checked](../verification.md).\n",
-           table(["Name", "What is solved", "Physics", "Compared with"], [
-               [code(c.name) + (" slow" if c.slow else ""), cell(c.title), ", ".join(code(p) for p in c.physics),
-                cell(c.reference)] for c in V.CASES.values()])]
+           "None of these answers is a measurement. There are three kinds:\n",
+           *[f"- **{k}** ({count[k]} cases): {text}" for k, text in R.KINDS.items()],
+           "\nThe numbers in the last column are the [sources](#sources) below the table.\n",
+           table(["Name", "What is solved", "Physics", "Kind", "Compared with", "Sources"], [
+               [code(c.name) + (" slow" if c.slow else ""), cell(c.title), ", ".join(code(p) for p in c.physics), c.kind,
+                cell(c.reference), ", ".join(str(number[k]) for k in R.keys(c.name))] for c in V.CASES.values()]),
+           "## Sources\n",
+           "The record of each work was checked against Crossref or a library catalogue in December 2026. That shows that the work "
+           "exists and is cited correctly. The formulas were derived or checked by numbers for this project, and not every book was "
+           "opened.\n",
+           *[f"{i}. {link(R.SOURCES[k])}" for k, i in number.items()]]
     return "\n".join(out)
+
+
+def link(text):
+    """The DOI of a citation as a link."""
+    return re.sub(r"doi:(\S+)", lambda m: "[doi:%s](https://doi.org/%s)" % (m[1], m[1].replace("(", "%28").replace(")", "%29")), text)
 
 
 def isotherms():

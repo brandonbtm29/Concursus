@@ -22,7 +22,7 @@ def _crossing(z, f, level):
 
 
 @case("photobleach_front", "Light bleaching its own absorber: the front that eats into a layer", ["beam", "state"],
-      "Wegscheider, Z. Phys. Chem. 103, 273 (1923) (original not read), as restated by Glasser, "
+      "Wegscheider, Z. Phys. Chem. 103, 273 (1922) (original not read), as restated by Glasser, "
       "arXiv:physics/0611296, eq. 4, and Terrones and Pearlstein, Macromolecules 34, 3195 (2001), eqs. "
       "(13) to (15): c/c0 = 1/(1 + exp(-A z)(exp(K t) - 1)), I/I0 = exp(K t)/(exp(A z) + exp(K t) - 1), A = eps "
       "c0, K = phi eps I0 lambda/(h c N_A), eps the base e absorptivity (2.3026 times the base 10 one), h c "

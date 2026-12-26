@@ -23,7 +23,7 @@ class Heat(Physics):
         BC("insulated", "Insulated or outflow", help="no conducted heat; fluid may still carry heat out"),
     ]
     verified_by = ("wall_composite", "cylinder_conduction", "erfc_heating", "graetz_isothermal", "graetz_flux",
-                   "kohlrausch", "cavity", "slab_radiation", "mms_heat")
+                   "kohlrausch", "cavity", "slab_radiation", "mms_heat", "nafems_heat")
 
     def fields(self):
         return [FieldSpec("T", self.domains, self.field_order(), "T", self, "Temperature", "K")]
