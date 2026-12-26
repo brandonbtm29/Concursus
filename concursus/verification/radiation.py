@@ -214,9 +214,10 @@ def mirror_groove():
 
 
 @case("mirror_tube", "A hot rod inside a polished tube", ["heat", "surface_radiation"],
-      "Long concentric cylinders, the outer one a mirror: whatever it reflects returns to the rod, so the areas drop out and "
-      "Q = sigma 2 pi r1 (T1^4 - T2^4)/(1/e1 + 1/e2 - 1) (Siegel and Howell, Thermal Radiation Heat Transfer, specular "
-      "surfaces). With even reflection it is 1/e1 + (r1/r2)(1/e2 - 1), which gives 31 % more here")
+      "Long concentric cylinders, the outer one a mirror: what leaves the rod is always reflected back to the rod, so the "
+      "outer radius drops out and Q = sigma 2 pi r1 (T1^4 - T2^4)/(1/e1 + 1/e2 - 1). With even reflection the last part is "
+      "1/e1 + (r1/r2)(1/e2 - 1), which gives 31 % more here. Both are in Howell and Siegel 1969, Thermal Radiation Heat "
+      "Transfer, volume 2, NASA SP-164, table 4-I and equation 4-1 (ntrs.nasa.gov/citations/19690020939)")
 def mirror_tube():
     T1, T2, r1, r2, e1, e2 = 1000.0, 400.0, 1.0, 1.5, 0.6, 0.2
     spec = _rings([(0.9, r1), (r2, 1.6)], {"all": {"k": 10.0}},
