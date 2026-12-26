@@ -105,6 +105,32 @@ def porous_column_freundlich():
     yield Check("mass balance gap", r.balance()["c"]["gap"], 0.0, 1e-4)
 
 
+@case("trace_jar_freundlich", "Uptake from a stirred jar at trace level, Freundlich isotherm, in two units", ["porous_bed"],
+      "Mass balance with film diffusion only, one ordinary differential equation integrated by scipy (LSODA, 1e-12)")
+def trace_jar_freundlich():
+    from scipy.integrate import solve_ivp
+    from scipy.optimize import brentq
+    eps, r_p, rho, ep, kf, n = 1 - 3e-4, 3e-5, 800.0, 0.6, 2e-5, 0.4
+    dose = (1 - eps) * rho                                      # kg/m3
+    held = 0.9 / dose                                           # loading when 90 % is taken up, per c0
+    times = [float(x) * 3600 for x in (0.25, 0.75, 1.5, 6)]
+
+    def surface(c):
+        """liquid at the surface when the grains hold what the jar has lost, with c0 = 1"""
+        lost = eps * (1 - c) / (1 - eps)
+        return brentq(lambda y: ep * y + rho * held * (y / 0.1) ** n - lost, 0.0, 1.0, xtol=1e-15) if lost > 0 else 0.0
+
+    ode = solve_ivp(lambda t, c: [-3 * (1 - eps) / r_p * kf / eps * (c[0] - surface(min(c[0], 1.0)))], (0, times[-1]), [1.0],
+                    method="LSODA", t_eval=times, rtol=1e-12, atol=1e-14)
+    for c0, unit in ((1.0, "1"), (2.4e-9, "2.4e-9 mol/m3, 1 ng/L of PFOA")):
+        bed = {"type": "porous_bed", "velocity": "none", "eps": eps, "R_p": r_p, "rho_p": rho, "eps_p": ep, "D_p": 1e-5, "k_f": kf,
+               "isotherm": "freundlich", "Kf": held * c0 / (0.1 * c0) ** n, "nf": n, "n_r": 1, "initial": {"c": c0}}
+        r = quiet({"geometry": {"template": "line", "params": {"L": 0.01}}, "mesh": {"h": 0.01}, "physics": [bed],
+                   "study": {"type": "transient", "times": times, "tol": 1e-6}})
+        for i, (t, ref) in enumerate(zip(times, ode.y[0]), 1):
+            yield Check(f"left after {t / 3600:g} h, starting from {unit}", r.at(i).value("c", 0.005) / c0, float(ref), 1e-3)
+
+
 @case("isotherm_columns", "Breakthrough width for the isotherms with more parameters", ["packed_bed"],
       "Constant-pattern front for linear driving force uptake: k dt = dq / (q*(c) - q) with q = q0 c/c0, by quadrature")
 def isotherm_columns():

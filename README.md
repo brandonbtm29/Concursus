@@ -107,15 +107,15 @@ with its 95 % interval, says when the data cannot tell two isotherms apart, and 
 one into a column model.
 
 Examples: `concursus list examples` shows the complete models that come with it. `infrared_heating` puts a
-plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a metal wall. Four more use light: `uv_cure_coating`, `laser_spot_heating`, `laser_welding` and `turbid_slab`. Three are adsorption columns:
-`adsorption_column` (from bench numbers, in seconds), `porous_column_2d` and `packed_column`.
+plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a metal wall. Four more use light: `uv_cure_coating`, `laser_spot_heating`, `laser_welding` and `turbid_slab`. Four are about adsorption:
+`adsorption_jar` (a batch test in a stirred bottle), `adsorption_column` (from bench numbers, in seconds), `porous_column_2d` and `packed_column`.
 
 ## What has been verified, and what has not
 
-`concursus verify` runs 114 cases: 641 comparisons with closed-form solutions or published benchmark
+`concursus verify` runs 115 cases: 649 comparisons with closed-form solutions or published benchmark
 values, and 41 conservation identities, which are counted apart because they hold on any mesh.
 `concursus verify --report report.md` writes the table. 37 cases came with the first build, 25 with
-light and radio-frequency heating, 5 with radiation between surfaces, 4 with waves in flat layers, 7 with porous particles and isotherm fitting, 1 with strong natural convection, and the rest from an
+light and radio-frequency heating, 5 with radiation between surfaces, 4 with waves in flat layers, 8 with porous particles and isotherm fitting, 1 with strong natural convection, and the rest from an
 independent audit, which also broke the code on purpose in
 50 places to see which errors the suite would catch: 31 of 50 at first, 47 of 50 now. The full suite
 takes about 10 minutes; `concursus verify --fast` skips the slowest cases.
@@ -139,8 +139,8 @@ standing wave in a slab against metal with its temperature, and a slab whose los
 separately with scipy. The tests add numbers from the tmm program for another stack. Of 33 planted errors 31 were
 caught, and all 33 once two more checks were written. It has not been compared with a measurement.
 
-The column cases compare porous particles with Crank's solution for a stirred jar, the exact transfer
-function for a linear isotherm, CADET-Core 5.2 (Langmuir, and two competing solutes) and the pore and
+The column cases compare porous particles with Crank's solution for a stirred jar, a separate scipy
+solve of a jar at trace level with a Freundlich isotherm, the exact transfer function for a linear isotherm, CADET-Core 5.2 (Langmuir, and two competing solutes) and the pore and
 surface diffusion model of the US EPA (Freundlich). Outlet curves agree within 0.0015 of the feed.
 The isotherm fits reproduce the certified values of a NIST reference data set and the intervals of
 R. In 750 made-up data sets the 95 % intervals held the true constant 92 to 96 % of the time. These

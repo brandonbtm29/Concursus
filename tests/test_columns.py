@@ -179,3 +179,33 @@ def test_the_example_column_holds_what_its_isotherm_says():
     out = solve(spec).outputs()
     assert out["loading"] == pytest.approx(out["capacity_at_feed"], rel=1e-3) == pytest.approx(0.4 * 4 / 5, rel=1e-3)
     assert out["EBCT_min"] == pytest.approx(math.pi * 25 * 50 / 1000 / 2)
+
+
+def test_the_example_jar_takes_up_what_the_liquid_loses():
+    from concursus.examples import example
+    spec = example("adsorption_jar")
+    spec.pop("plots", None)
+    out = solve(spec).outputs()
+    pores = 0.6 * out["c_left"] / 800                               # held in the pore liquid, not adsorbed
+    assert out["loading"] + pores == pytest.approx(out["loading_from_the_liquid"], rel=2e-3)
+    assert 0.05 < out["left_over"] < 0.5
+
+
+@pytest.mark.parametrize("isotherm", [{"isotherm": "freundlich", "Kf": 0.02, "nf": 0.3},
+                                      {"isotherm": "sips", "qm": 0.02, "b": 1.0, "m": 0.4}])
+def test_a_jar_gives_the_same_curve_in_any_unit(isotherm):
+    """The rounding of a steep isotherm near zero has to follow what the jar starts with: without a feed it was
+    fixed at 1e-6 mol/m3, more than all there is in a jar at trace level."""
+    left = []
+    for unit in (1.0, 1e-8):
+        spec = {"geometry": {"template": "line", "params": {"L": 0.01}}, "mesh": {"h": 0.01},
+                "physics": [{"type": "porous_bed", "velocity": "none", "eps": 0.9999, "R_p": 3e-5, "rho_p": 800, "eps_p": 0.6,
+                             "D_p": 1e-9, "k_f": 2e-5, "initial": {"c": unit}, **isotherm}],
+                "study": {"type": "transient", "t_end": 7200}}
+        bed = spec["physics"][0]
+        if "Kf" in bed:
+            bed["Kf"] = 10 * unit ** (1 - bed["nf"])
+        else:
+            bed.update(qm=10 * unit, b=1 / unit)
+        left.append(solve(spec).value("c", 0.005) / unit)
+    assert left[0] == pytest.approx(left[1], rel=1e-4) and left[0] < 0.9
