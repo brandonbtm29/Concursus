@@ -2,7 +2,7 @@
 
 # Verification cases
 
-The 115 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
+The 116 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
 
 | Name | What is solved | Physics | Compared with |
 |---|---|---|---|
@@ -108,6 +108,7 @@ The 115 cases of `concursus verify`, each a model solved and compared with a kno
 | `porous_column_linear` | Breakthrough with film, pore and dispersion resistance | `porous_bed` | Exact transfer function of the general rate model with a linear isotherm (Rosen 1952, with axial dispersion between closed ends), inverted by quadrature |
 | `porous_column_langmuir` | Breakthrough of porous particles, Langmuir isotherm | `porous_bed` | CADET-Core 5.2.0, general rate model, 200 axial and 80 radial cells |
 | `porous_column_two_solutes` | Two solutes competing for the same sites, one also moving along the pore walls | `porous_bed` | CADET-Core 5.2.0, general rate model with the multicomponent Langmuir isotherm, 200 axial and 80 radial cells |
+| `porous_column_displacement` | A strongly held solute pushes a weakly held one out ahead of itself | `porous_bed` | Theory of coherent fronts (Helfferich and Klein 1970): the plateau between the two fronts from the mass balance over the second one, for Freundlich isotherms with one exponent n in ideal adsorbed solution theory, q_i = K_i c_i S^(n - 1) with S = sum of K_j c_j |
 | `porous_column_freundlich` | Carbon column at trace level, Freundlich isotherm, months long | `porous_bed` | US EPA Water Treatment Models, pore and surface diffusion model (PSDM, Python), 14 radial and 7 axial points, 8 elements |
 | `trace_jar_freundlich` | Uptake from a stirred jar at trace level, Freundlich isotherm, in two units | `porous_bed` | Mass balance with film diffusion only, one ordinary differential equation integrated by scipy (LSODA, 1e-12) |
 | `isotherm_columns` | Breakthrough width for the isotherms with more parameters | `packed_bed` | Constant-pattern front for linear driving force uptake: k dt = dq / (q*(c) - q) with q = q0 c/c0, by quadrature |

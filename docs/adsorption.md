@@ -87,6 +87,13 @@ With `b` times the feed concentration at 50, five points were off by up to 0.014
 and compare.
 
 **Several solutes** get one entry each. They compete when each has `isotherm: custom` and a `q_star` that names the others.
+For Langmuir that is `qa*ba*a/(1 + ba*a + bb*b)`. For Freundlich isotherms that share one exponent `n`, ideal adsorbed solution theory
+gives `Ka*a*((a + r*b)^2 + 1e-8)^((n - 1)/2)` for `a` and `Kb*b*((a + r*b)^2 + 1e-8)^((n - 1)/2)` for `b`, with `r = Kb/Ka`. The `1e-8` is the
+square of a ten-thousandth of the feed, for feeds near 1. Scale it with yours. Without the square, the sum can dip slightly below zero, and the
+solver stops because the time step collapses. Freundlich isotherms with different exponents have no such formula.
+
+A weakly held solute can leave the column above its feed concentration, because a stronger one pushes it off. The case
+`porous_column_displacement` compares the height of that plateau with theory.
 
 **The ports and end spaces** of a real column need a 2D model with a solved flow. See the examples `porous_column_2d` and
 `packed_column`. On a laptop they took about half a minute and one minute.

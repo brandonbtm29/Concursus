@@ -88,6 +88,33 @@ def porous_column_two_solutes():
             yield Check(f"outlet {k} at {t} s (mol/m3)", r.value(k, L), ref[k][i - 1], 4e-3)
 
 
+@case("porous_column_displacement", "A strongly held solute pushes a weakly held one out ahead of itself", ["porous_bed"],
+      "Theory of coherent fronts (Helfferich and Klein 1970): the plateau between the two fronts from the mass balance over the "
+      "second one, for Freundlich isotherms with one exponent n in ideal adsorbed solution theory, q_i = K_i c_i S^(n - 1) with "
+      "S = sum of K_j c_j")
+def porous_column_displacement():
+    from scipy.optimize import brentq
+    n, Ka, Kb, ca, cb = 0.6, 0.02, 0.2, 1.0, 0.5                # K in m3/kg at S = 1
+    length = 0.2
+    total = (Ka * ca + Kb * cb) / Ka                            # S/Ka, so that S is in units of a
+    slope = Kb * total ** (n - 1)                               # q_b/c_b behind the second front
+    # over that front a goes from the plateau to its feed: its loading and its concentration change in the ratio of b's
+    plateau = brentq(lambda x: Ka * x ** n - Ka * ca * total ** (n - 1) - slope * (x - ca), 1.0001, 50)
+    passed = lambda s: length / U * (EPS + (1 - EPS) * (EP + RHO * s))
+    first, second = passed(Ka * plateau ** (n - 1)), passed(slope)
+    grains = {"D_p": 5e-9, "k_f": 5e-4, "D_L": 1e-7, "isotherm": "custom"}
+    r = _column([_bed("a", ca, q_star=f"{Ka}*a*((a + {Kb / Ka}*b)^2 + 1e-8)^(({n} - 1)/2)", **grains),
+                 _bed("b", cb, q_star=f"{Kb}*b*((a + {Kb / Ka}*b)^2 + 1e-8)^(({n} - 1)/2)", **grains)],
+                [first * 0.8, (first + second) / 2, second * 1.3], length, h=length / 40, tol=5e-4)
+    yield Check("a before its front (mol/m3), plus 1", 1 + r.at(1).value("a", length), 1.0, 1e-3)
+    yield Check("a on the plateau between the fronts (mol/m3)", r.at(2).value("a", length), plateau, 5e-3)
+    yield Check("b on that plateau (mol/m3), plus 1", 1 + r.value("b", length), 1.0, 1e-3)
+    yield Check("a after both fronts (mol/m3)", r.at(3).value("a", length), ca, 5e-3)
+    yield Check("b after both fronts (mol/m3)", r.value("b", length), cb, 5e-3)
+    for k in ("a", "b"):
+        yield Check(f"mass balance gap of {k}", r.balance()[k]["gap"], 0.0, 1e-4)
+
+
 @case("porous_column_freundlich", "Carbon column at trace level, Freundlich isotherm, months long", ["porous_bed"],
       "US EPA Water Treatment Models, pore and surface diffusion model (PSDM, Python), 14 radial and 7 axial points, 8 elements")
 def porous_column_freundlich():

@@ -115,7 +115,7 @@ plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a 
 
 ## What has been verified, and what has not
 
-`concursus verify` runs 115 cases: 649 comparisons with closed-form solutions or published benchmark
+`concursus verify` runs 116 cases: 654 comparisons with closed-form solutions or published benchmark
 values, and 41 conservation identities, which are counted apart because they hold on any mesh.
 `concursus verify --report report.md` writes the table. 37 cases came with the first build, 25 with
 light and radio-frequency heating, 5 with radiation between surfaces, 4 with waves in flat layers, 8 with porous particles and isotherm fitting, 1 with strong natural convection, and the rest from an

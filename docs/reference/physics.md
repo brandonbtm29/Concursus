@@ -308,7 +308,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `held_c` | Total c held (mol/m3) |
 | `Q_ads` | Heat released by adsorption (W/m3) |
 
-Checked by `stirred_jar`, `porous_column_linear`, `porous_column_langmuir`, `porous_column_two_solutes`, `porous_column_freundlich`, `trace_jar_freundlich`. See [verification cases](verification.md).
+Checked by `stirred_jar`, `porous_column_linear`, `porous_column_langmuir`, `porous_column_two_solutes`, `porous_column_displacement`, `porous_column_freundlich`, `trace_jar_freundlich`. See [verification cases](verification.md).
 
 ## solid
 
