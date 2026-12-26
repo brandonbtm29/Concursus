@@ -175,6 +175,79 @@ def radiation_bands():
         yield Check(f"{b} waves: heat across (W/m)", r.integral(f"q_rad_{b}", "out0"), Q[b], 1e-5)
 
 
+@case("mirror_groove", "Polished flat surfaces: a right-angled groove and a wall seen in a mirror", ["heat", "surface_radiation"],
+      "Images in flat mirrors (Sparrow and Lin 1965, Int. J. Heat Mass Transfer 8, 769-779) with Hottel's crossed strings. "
+      "A mirror groove of 90 degrees, as in Sparrow and Lin 1962 (Int. J. Heat Mass Transfer 5, 1111-1115): unfolded it is "
+      "a square with the opening as one side, so light that enters is reflected once with probability 2 - sqrt(2) and twice "
+      "with sqrt(2) - 1, and the opening emits 1 - (2 - sqrt(2)) r - (sqrt(2) - 1) r^2 of what a black one would")
+def mirror_groove():
+    T, Ta, c = 900.0, 300.0, math.sqrt(0.5)
+    for r in (0.7, 0.95):
+        for half in (False, True):
+            pts = [[0, 0], [c, c], [c, -0.3], [0, -0.3]] if half else [[-c, c], [0, 0], [c, c], [c, -0.3], [-c, -0.3]]
+            res = quiet({"geometry": {"dim": 2, "shapes": [{"kind": "polygon", "points": pts, "domain": "block"}],
+                                      "select": {"groove": f"abs(y - abs(x)) < 1e-6 and y < {c}"}},
+                         "mesh": {"h": 0.15}, "materials": {"all": {"k": 1.0}},
+                         "physics": [{"type": "heat", "boundaries": {"groove": {"type": "temperature", "T": T}}},
+                                     {"type": "surface_radiation", "T_amb": Ta, **({"mirror_x": 0} if half else {}),
+                                      "boundaries": {"groove": {"type": "surface", "emissivity": 1 - r, "specular": r}}}]})
+            share = 1 - (2 - math.sqrt(2)) * r - (math.sqrt(2) - 1) * r * r
+            yield Check(f"mirror reflectivity {r}{', half the groove' if half else ''}: heat radiated (W/m)",
+                        res.integral("q_rad", "groove") * (2 if half else 1), math.sqrt(2) * share * SB * (T ** 4 - Ta ** 4), 1e-8)
+    # two black strips in one plane cannot see each other, except in the mirror above them
+    r = 0.6
+    slab = {"kind": "rectangle", "h": 0.1}
+    res = quiet({"geometry": {"dim": 2, "shapes": [{**slab, "x": -1, "w": 0.5, "y": -0.1, "domain": "hot"},
+                                                   {**slab, "x": 0.5, "w": 0.5, "y": -0.1, "domain": "cold"},
+                                                   {**slab, "x": -1.5, "w": 3, "y": 0.5, "domain": "plate"}],
+                              "select": {"hot_top": "abs(y) < 1e-6 and x < 0", "cold_top": "abs(y) < 1e-6 and x > 0",
+                                         "polished": "abs(y - 0.5) < 1e-6"}},
+                 "mesh": {"h": 0.1}, "materials": {"all": {"k": 1.0}},
+                 "physics": [{"type": "heat", "boundaries": {b: {"type": "temperature", "T": t} for b, t in (
+                                 ("hot_top", 1000.0), ("cold_top", 1.0), ("polished", 1.0))}},
+                             {"type": "surface_radiation", "T_amb": 1.0, "boundaries": {
+                                 "hot_top": {"type": "surface", "emissivity": 1}, "cold_top": {"type": "surface", "emissivity": 1},
+                                 "polished": {"type": "surface", "emissivity": 1 - r, "specular": r}}}]})
+    seen = (2 * math.hypot(1.5, 1) - math.hypot(1, 1) - math.hypot(2, 1)) / 2
+    yield Check("strip seen in a mirror: radiation that arrives (W/m)", res.integral("G_rad", "cold_top"),
+                r * abs(seen) * SB * 1000.0 ** 4, 1e-6)
+
+
+@case("mirror_tube", "A hot rod inside a polished tube", ["heat", "surface_radiation"],
+      "Long concentric cylinders, the outer one a mirror: whatever it reflects returns to the rod, so the areas drop out and "
+      "Q = sigma 2 pi r1 (T1^4 - T2^4)/(1/e1 + 1/e2 - 1) (Siegel and Howell, Thermal Radiation Heat Transfer, specular "
+      "surfaces). With even reflection it is 1/e1 + (r1/r2)(1/e2 - 1), which gives 31 % more here")
+def mirror_tube():
+    T1, T2, r1, r2, e1, e2 = 1000.0, 400.0, 1.0, 1.5, 0.6, 0.2
+    spec = _rings([(0.9, r1), (r2, 1.6)], {"all": {"k": 10.0}},
+                  {"boundaries": {"out0": {"type": "temperature", "T": T1}, "in1": {"type": "temperature", "T": T2}}},
+                  [{"out0": e1, "in1": e2}])
+    flux = SB * 2 * math.pi * r1 * (T1 ** 4 - T2 ** 4)
+    spec["physics"][1]["boundaries"]["in1"]["specular"] = 1 - e2
+    r = quiet(spec)
+    yield Check("polished tube: heat across (W/m)", r.integral("q_rad", "out0"), flux / (1 / e1 + 1 / e2 - 1), 5e-4)
+    yield Check("polished tube: heat balance", r.balance()["T"]["gap"], 0, 1e-9)
+    del spec["physics"][1]["boundaries"]["in1"]["specular"]
+    yield Check("the same tube, reflecting evenly (W/m)", quiet(spec).integral("q_rad", "out0"),
+                flux / (1 / e1 + r1 / r2 * (1 / e2 - 1)), 1e-5)
+    # an elliptical mirror sends what leaves one focus to the other: only the direct part misses the mirror
+    a, b, rho, near, far = 1.0, 0.8, 0.9, 0.004, 0.1
+    c = math.sqrt(a * a - b * b)
+    res = quiet({"geometry": {"dim": 2, "shapes": [
+        {"kind": "ellipse", "rx": 1.1, "ry": 0.9, "domain": "shell"}, {"kind": "ellipse", "rx": a, "ry": b, "op": "cut", "boundary": "mirror"},
+        {"kind": "circle", "x": -c, "r": near, "domain": "lamp", "boundary": "lamp_side"},
+        {"kind": "circle", "x": c, "r": far, "domain": "part", "boundary": "part_side"}]},
+        "mesh": {"h": 0.1, "refine": {"lamp": 0.002, "part": 0.05}}, "materials": {"all": {"k": 1.0}},
+        "physics": [{"type": "heat", "boundaries": {n: {"type": "temperature", "T": t} for n, t in (
+                        ("lamp_side", 1000.0), ("part_side", 1.0), ("mirror", 1.0))}},
+                    {"type": "surface_radiation", "boundaries": {
+                        "lamp_side": {"type": "surface", "emissivity": 1}, "part_side": {"type": "surface", "emissivity": 1},
+                        "mirror": {"type": "surface", "emissivity": 1 - rho, "specular": rho}}}]})
+    direct = math.asin(far / (2 * c)) / math.pi
+    yield Check("elliptical mirror: share of a small lamp's heat that reaches the other focus",
+                -res.integral("q_rad", "part_side") / res.integral("q_rad", "lamp_side"), direct + rho * (1 - direct), 1e-2)
+
+
 @case("radiation_cooling", "A hot rod cooling by radiation inside a cold tube", ["heat", "surface_radiation"],
       "Uniform rod: C dT/dt = -g (T^4 - Tw^4) with g = sigma 2 pi r1/(1/e1 + (r1/r2)(1/e2 - 1)), integrated in closed "
       "form: t = C/(4 g Tw^3) [ln((T + Tw)/(T - Tw)) + 2 atan(T/Tw)] from T0 to T")

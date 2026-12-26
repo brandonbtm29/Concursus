@@ -595,7 +595,7 @@ Checked by `diffuse_slab`, `diffuse_surface`, `diffuse_layers`, `diffuse_point_s
 Radiation between surfaces.
 
 ```text
-q = eps (sigma T^4 - G),  G = sum of F J + F_amb sigma T_amb^4,  J = eps sigma T^4 + (1 - eps) G
+q = eps (sigma T^4 - G),  G = sum of F J + F_amb sigma T_amb^4,  J = eps sigma T^4 + (1 - eps - rho_s) G, with F counting what is seen by way of mirrors
 ```
 
 ### Settings of surface_radiation
@@ -613,7 +613,7 @@ q = eps (sigma T^4 - G),  G = sum of F J + F_amb sigma T_amb^4,  J = eps sigma T
 
 | Type | Meaning | Settings |
 |---|---|---|
-| `surface` | Radiating surface. Opaque, grey within the band, reflecting evenly in all directions | `emissivity` Emissivity, default `0.9`. may depend on T |
+| `surface` | Radiating surface. Opaque and grey within the band. Reflects evenly in all directions unless specular is given | `emissivity` Emissivity, default `0.9`. may depend on T<br>`specular` Mirror reflectivity. the share of the arriving radiation reflected as from a mirror, for polished metal; a number. What is left after the emissivity is reflected evenly |
 
 ### Quantities from surface_radiation
 
@@ -625,7 +625,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `G_rad` | Radiation arriving at a surface (W/m2) |
 | `J_rad` | Radiation leaving a surface, emitted and reflected (W/m2) |
 
-Checked by `radiating_cylinders`, `radiation_shield`, `radiating_plates`, `radiation_bands`. See [verification cases](verification.md).
+Checked by `radiating_cylinders`, `radiation_shield`, `radiating_plates`, `radiation_bands`, `mirror_groove`, `mirror_tube`. See [verification cases](verification.md).
 
 ## waves
 

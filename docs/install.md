@@ -45,8 +45,8 @@ The `activate` line has to be repeated in every new terminal. Without it, call t
 concursus verify --fast
 ```
 
-This solves 118 problems with known answers and takes two to five minutes. The last line should say that 118 of 118 cases
-pass. Leave out `--fast` for all 122, which takes about ten minutes.
+This solves 120 problems with known answers and takes two to five minutes. The last line should say that 120 of 120 cases
+pass. Leave out `--fast` for all 124, which takes about ten minutes.
 
 To check that the 3D view can draw on this computer:
 

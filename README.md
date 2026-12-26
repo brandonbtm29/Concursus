@@ -119,10 +119,10 @@ plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a 
 
 ## What has been verified, and what has not
 
-`concursus verify` runs 122 cases: 691 comparisons with closed-form solutions or published benchmark
-values, and 43 conservation identities, which are counted apart because they hold on any mesh.
+`concursus verify` runs 124 cases: 699 comparisons with closed-form solutions or published benchmark
+values, and 44 conservation identities, which are counted apart because they hold on any mesh.
 `concursus verify --report report.md` writes the table. 37 cases came with the first build, 25 with
-light and radio-frequency heating, 5 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 6 with polymers, 1 with strong natural convection, and the rest from an
+light and radio-frequency heating, 7 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 6 with polymers, 1 with strong natural convection, and the rest from an
 independent audit, which also broke the code on purpose in
 50 places to see which errors the suite would catch: 31 of 50 at first, 47 of 50 now. The full suite
 takes about 10 minutes; `concursus verify --fast` skips the slowest cases.
@@ -138,13 +138,17 @@ Radiation between surfaces is compared with the textbook formulas for concentric
 conduction, a free-hanging shield, facing plates open to the room, a view past an obstacle, two
 wavelength bands, and a rod cooling in time. For grey facing plates the reference is a separate solve
 of the integral equations. Of 19 planted errors, the cases and tests caught 16 at first and all 19 after
-the gaps were closed. It has not been compared with a measurement.
+the gaps were closed. Mirror reflection is compared with a right-angled mirror groove, a strip seen in a mirror, a
+polished tube round a rod and an elliptical mirror. Of 15 planted errors the cases and tests catch 13, and the
+other two change no result. Outside this repository the heat flux was compared with two NASA
+reports on quartz lamps (see [docs/verification.md](docs/verification.md)). No temperature was measured there.
 
 Waves in flat layers are compared with Airy's formula, the characteristic matrices of thin-film optics
 at 50 degrees in both polarisations (a stack with a silver layer among them), light tunnelling through a gap, the
 standing wave in a slab against metal with its temperature, and a slab whose loss grows with temperature, solved
 separately with scipy. The tests add numbers from the tmm program for another stack. Of 33 planted errors 31 were
-caught, and all 33 once two more checks were written. It has not been compared with a measurement.
+caught, and all 33 once two more checks were written. Compared with one microwave experiment outside this
+repository (Curet et al. 2008), it matched a thawed block and warmed a frozen one about 10 % too slowly.
 
 The column cases compare porous particles with Crank's solution for a stirred jar, a separate scipy
 solve of a jar at trace level with a Freundlich isotherm, the exact transfer function for a linear isotherm, CADET-Core 5.2 (Langmuir, and two competing solutes) and the pore and
@@ -196,9 +200,8 @@ Not verified, so treat with care:
   a gap, comes back at full strength unless the gap is meshed and given absorption 0. There is no
   reflection at inner interfaces, no refraction and no interference. For flat layers `waves` has all three.
 - Radiation between surfaces outside planar 2D. It is refused in axisymmetric and 3D models. Lamps and
-  sheets count as endless in the third direction, surfaces reflect evenly in all directions, and
-  the gas between them neither absorbs nor emits. A mirror-like reflector that focuses light is not
-  described.
+  sheets count as endless in the third direction, and the gas between them neither absorbs nor emits.
+  The quartz tube round a lamp's filament is not described. A polished reflector is (`specular`).
 - Shadows and the edges of strongly absorbing bodies. Over two to four elements next to such an
   edge the irradiance can be off by tens of percent. Totals stay within about 0.1 %.
 - Absorbed light on a coarse mesh when the heat is passed on as `Q_light`. Elements where the light
@@ -227,7 +230,7 @@ Not verified, so treat with care:
   measurement within about 8 to 9 K rms at two depths; near the surface the calculated peak is
   about 20 K too high, which the authors put down to evaporation. The peak temperature of 1 to 2 mm
   dental resin on glass (Mucci et al. 2009) comes out 6 to 8 K too high, with the thermal contact to
-  the lamp not described. No other light module or example has been compared with an experiment.
+  the lamp not described. No other example has been compared with an experiment.
 - RF heating against measurements, beyond one case: wheat flour between the plates of a 27 MHz heater
   (Tiwari et al. 2011). The averages of four layers after 3 minutes agree with the measured ones
   within 2.3 K and with the authors' FEMLAB model within 1 K. Two cautions: the authors had

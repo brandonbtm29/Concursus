@@ -16,7 +16,7 @@ concursus verify --report report.md
 concursus crosscheck
 ```
 
-The suite has [122 cases](reference/verification.md): 691 comparisons with closed-form or published values and 43 conservation checks. The
+The suite has [124 cases](reference/verification.md): 699 comparisons with closed-form or published values and 44 conservation checks. The
 full suite takes about 10 minutes. `--fast` leaves out the slowest four. `crosscheck` solves 11 problems that have no closed-form answer a second
 time with another program, scikit-fem. All 33 numbers agree within 0.15 %.
 
@@ -41,8 +41,8 @@ coarse meshes. The lift on a cylinder in a flow is off by 5 %.
 | `currents`, `electrostatics` | yes | radio-frequency heating of flour, one experiment |
 | `magnetic` | yes, with constant permeability | no |
 | `beam`, `diffuse_light` | yes | three experiments on light-cured resin |
-| `surface_radiation` (infrared) | yes | **no** |
-| `waves` (microwaves, thin films) | yes | **no** |
+| `surface_radiation` (infrared) | yes, with even and mirror reflection | heat flux under quartz lamps, two reports. No temperature |
+| `waves` (microwaves, thin films) | yes | a block heated in a waveguide, one paper, matched in part |
 
 One example, the cure of a laminate, agrees with a COMSOL model within 5 %. The laminate's thickness was fitted for that.
 
@@ -57,6 +57,15 @@ These comparisons were made outside the repository, and their data are not in it
 - **Peak temperature of dental resin** (Mucci et al. 2009): 6 to 8 K too high, with the contact to the lamp not described.
 - **Flour heated at 27 MHz** (Tiwari et al. 2011): layer averages within 2.3 K after 3 minutes. The authors had chosen the voltage to fit, and it
   only fits when read as a peak value.
+- **Block heated in a 2.45 GHz waveguide** ([Curet et al. 2008](https://doi.org/10.1016/j.cep.2007.09.011)). Thawed: 32 of 33 temperatures
+  lie within the uncertainty with nothing fitted. That uncertainty is large, because 2 mm in the depth of a sensor is worth up to 7 K. Frozen: only
+  83 % and 90 % of them in two tests, because the block warms about 10 % too slowly.
+- **Heat flux under one quartz lamp** ([Turner and Ash 1994](https://ntrs.nasa.gov/citations/19940023156), NASA TP-3387), with nothing fitted.
+  Bare lamp: within 4 % at three points. Lamp under a polished titanium plate: within 6 % at ten points and 8 % too high straight below the
+  lamp, where the lamp shades its own mirror image. The real length of the lamp was allowed for outside the program.
+- **Heat flux under a bank of 45 quartz lamps** ([Ash 1972](https://ntrs.nasa.gov/citations/19940012069), NASA CR-191551): with 12 or 15 lamps
+  taken away the flux falls as measured, within 1.1 %. Along the bank the difference is 7 % rms with one common scale. Only ratios could be
+  compared, because the printed unit of the flux cannot be right.
 
 ## Not checked, so take care
 
