@@ -333,6 +333,15 @@ Solves for `ux` displacement, x (m), `uy` displacement, y (m).
 | `force` | Body force | `[0, 0, 0]` | N/m3 |  |
 | `plane` | 2D assumption | `strain` |  | One of `strain`, `stress` |
 | `large` | Large displacements | `false` |  | total Lagrangian, St. Venant-Kirchhoff material |
+| `incompressible` | Nearly incompressible | `false` |  | solves for the mean stress too; for nu near or at 0.5 |
+| `relax_g` | Relaxation: shares |  |  | viscoelastic: the part of the shear stiffness each term loses, for example 0.3, 0.5. E and nu are then those of a sudden load |
+| `relax_tau` | Relaxation: times |  | s | one relaxation time per share, at the reference temperature |
+| `shift` | Time-temperature shift | `none` |  | wlf: log10 aT = -C1 (T - Tr)/(C2 + T - Tr); arrhenius: ln aT = Ea/R (1/T - 1/Tr); custom: aT. One of `none`, `wlf`, `arrhenius`, `custom` |
+| `T_shift` | Shift: reference temperature Tr | `293.15` | K | where the relaxation times apply |
+| `C1` | WLF: C1 | `17.44` |  | this value goes with Tr at the glass transition |
+| `C2` | WLF: C2 | `51.6` | K | this value goes with Tr at the glass transition |
+| `Ea` | Arrhenius: activation energy | `0` | J/mol |  |
+| `aT` | Custom: aT | `1` |  | multiplies every relaxation time, below 1 when hot |
 
 ### Boundary conditions of solid
 
@@ -363,7 +372,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `mises` | Von Mises stress (Pa) |
 | `disp` | Displacement magnitude (m) |
 
-Checked by `lame_cylinder`, `kirsch`, `cantilever`, `bimetal`, `thermal_cylinder`, `large_cantilever`, `cantilever_modes`, `bar_3d`, `flag_bending`, `nafems_solids`. See [verification cases](verification.md).
+Checked by `lame_cylinder`, `kirsch`, `cantilever`, `bimetal`, `thermal_cylinder`, `large_cantilever`, `cantilever_modes`, `bar_3d`, `flag_bending`, `nafems_solids`, `incompressible_tube`, `creeping_tube`, `held_bar`, `polymer_dma`, `cooled_film`, `large_stretch`. See [verification cases](verification.md).
 
 ## currents
 

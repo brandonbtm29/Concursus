@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ngsolve as ng
 import numpy as np
+from ngsolve.comp import IntegrationRuleSpace
 
 from .. import linear
 from ..expr import ExprError
@@ -80,6 +81,13 @@ class _Base:
         return self.s.a0 * self.value(name) + self.s.hist.components[self.s.index[name]]
 
 
+    def past(self, name):
+        s, i = self.s, self.s.index[name]
+        if not s.transient:
+            return 0.0, 0.0, 0.0, 0.0
+        return s.a0, s.hist.components[i], s.still, s.gf.components[i]
+
+
 class FormProvider(_Base):
     """Trial and test functions: used to build the residual."""
 
@@ -93,6 +101,8 @@ class FormProvider(_Base):
 
     def value(self, name):
         i = self.s.index[name]
+        if name in self.s.follow:
+            raise ExprError(f"'{name}' is worked out after each time step, so an equation cannot use it")
         return self.s.gf.components[i] if name in self.s.frozen else self.s.trial[i]
 
     def deriv(self, name, i):
@@ -119,7 +129,7 @@ class EvalProvider(_Base):
     """The solution itself: used for initial values, essential conditions and results."""
 
     def value(self, name):
-        v = self.s.gf.components[self.s.index[name]]
+        v = self.s.shown(name) if name in self.s.follow else self.s.gf.components[self.s.index[name]]
         if self.bnd and name in self.s.local and self.s.model.dim > 1:
             return ng.BoundaryFromVolumeCF(v)
         return v
@@ -136,11 +146,19 @@ class EvalProvider(_Base):
     def dtt(self, name):
         return 0.0
 
+    def past(self, name):           # a stored state holds the value itself
+        return 0.0, 0.0, 1.0, self.value(name)
+
     def test(self, name):           # a test function of one: turns a residual into a total
         return 1.0
 
     def test_deriv(self, name, i):
         return 0.0
+
+
+class StepProvider(EvalProvider):
+    """The solution at the end of a time step, before the fields that follow it have been brought up to date."""
+    past = _Base.past
 
 
 class NGSystem:
@@ -151,8 +169,9 @@ class NGSystem:
         self.transient, self.mass_only = transient, mass_only
         self.t = ng.Parameter(0.0)
         self.a0 = ng.Parameter(0.0)
+        self.still = ng.Parameter(1.0 if transient else 0.0)    # 1 until the first time step: see Context.past
         self.ease, self.push = ng.Parameter(1.0), ng.Parameter(1.0)     # see Context.ease and Context.push
-        self.fields = list(model.fields.values())
+        self.fields = sorted(model.fields.values(), key=lambda f: f.follows)    # the unknowns first
         self.index = {f.name: i for i, f in enumerate(self.fields)}
         if active is None:
             self.frozen = set()
@@ -163,13 +182,30 @@ class NGSystem:
                 raise ExprError(f"the study names physics that is not in the model: {', '.join(unknown)}")
             self.frozen = {f.name for f in self.fields if id(f.physics) not in keep}
         self.local = {f.name for f in self.fields if f.local}
-        self.condense = bool(self.local) and not self.local & self.frozen
-        spaces = [(ng.L2 if f.local else ng.H1)(self.mesh, order=f.order, definedon=self.mesh.Materials("|".join(f.domains)))
-                  for f in self.fields]
+        self.follow = {f.name for f in self.fields if f.follows}
+        solved = self.local - self.follow
+        self.condense = bool(solved) and not solved & self.frozen
+        # Fields that follow the others are kept as numbers at the integration points, where the equations need them:
+        # nothing is lost there by a projection. NGSolve has no such space on a line, and there it makes no difference.
+        self.extra = 2 if model.axisymmetric or len(self.fields) > 1 else 1
+        self.at_points = bool(self.follow) and model.dim > 1
+        rule = max(f.order for f in self.fields) + (self.extra + 1) // 2
+
+        def space(f):
+            where = self.mesh.Materials("|".join(f.domains))
+            if f.follows and self.at_points:
+                return IntegrationRuleSpace(self.mesh, order=rule, definedon=where)
+            return (ng.L2 if f.local else ng.H1)(self.mesh, order=f.order, definedon=where)
+        spaces = [space(f) for f in self.fields]
         self.space = ng.FESpace(spaces)
+        solved = [sp for sp, f in zip(spaces, self.fields) if not f.follows]
+        self.core = ng.FESpace(solved) if self.follow else self.space       # the space of the unknowns
         self.gf, self.hist = ng.GridFunction(self.space), ng.GridFunction(self.space)
-        self.trial, self.testf = self.space.TnT()
-        if len(self.fields) == 1:
+        self.head = self.gf.vec.Range(0, self.core.ndof)
+        self.rules = spaces[-1].GetIntegrationRules() if self.at_points else None
+        self._shown = None
+        self.trial, self.testf = self.core.TnT()
+        if len(solved) == 1:
             self.trial, self.testf = [self._one(self.trial)], [self._one(self.testf)]
         self.slices = [slice(r.start, r.stop) for r in (self.space.Range(i) for i in range(len(self.fields)))]
         self._find_dirichlet()
@@ -182,9 +218,9 @@ class NGSystem:
         self.radiating = {b for e in self.exchanges for b in e.ph.conditions}
         self.form, self.volume_form = self._assemble_form(True), None
         self.linear, self.log, self._mode = linear.settings(model.spec.get("solver")), None, None
-        self._told, self.fallbacks = False, 0
-        self._r = self.gf.vec.CreateVector()
-        self._dx = self.gf.vec.CreateVector()
+        self._told, self.fallbacks, self._followers = False, 0, None
+        self.loads = None                   # the largest residual of each group so far, where the solver keeps count
+        self._r, self._dx = self.head.CreateVector(), self.head.CreateVector()
 
     @staticmethod
     def _one(p):
@@ -271,11 +307,16 @@ class NGSystem:
                 dom = self.space.components[i].GetDofs(self.mesh.Materials("|".join(ph.domains)))
                 k = next(k for k in range(self.mesh.nv) if loc[k] and dom[k])
                 fixed.Set(int(self.slices[i].start + k))
-        for f in self.frozen:
+        for f in self.frozen | self.follow:
             for k in range(self.slices[self.index[f]].start, self.slices[self.index[f]].stop):
                 fixed.Set(k)
-        self.free = free & ~fixed
-        self.free_mask = np.fromiter((self.free[k] for k in range(len(self.free))), bool, len(self.free))
+        free &= ~fixed
+        self.free_mask = np.fromiter((free[k] for k in range(len(free))), bool, len(free))
+        self.free = free
+        if self.follow:                                     # the same for the unknowns alone
+            self.free = ng.BitArray(self.core.ndof)
+            for k in range(self.core.ndof):
+                self.free[k] = bool(self.free_mask[k])
         self.fixed_mask = np.fromiter((fixed[k] for k in range(len(fixed))), bool, len(fixed))
         self.vertex_mask = np.zeros(len(free), bool)        # the linear part of each field's hierarchical basis
         for sl in self.slices:
@@ -285,10 +326,12 @@ class NGSystem:
         """Only the local fields are eliminated element by element. Everything else stays in the global system."""
         self.shared = ng.BitArray(self.free)
         for f, s in zip(self.fields, self.slices):
+            if f.follows:
+                continue
             if f.local:
                 self.shared[s] = False
             else:
-                self.space.SetCouplingType(ng.IntRange(s.start, s.stop), ng.COUPLING_TYPE.WIREBASKET_DOF)
+                self.core.SetCouplingType(ng.IntRange(s.start, s.stop), ng.COUPLING_TYPE.WIREBASKET_DOF)
 
     def _active_physics(self):
         return [p for p in self.model.physics if any(
@@ -299,8 +342,8 @@ class NGSystem:
 
     def _assemble_form(self, boundaries):
         m, L = self.model, self.model.geometry.unit
-        form = ng.BilinearForm(self.space, check_unused=False, condense=self.condense)
-        extra = 2 if m.axisymmetric or len(self.fields) > 1 else 1
+        form = ng.BilinearForm(self.core, check_unused=False, condense=self.condense)
+        extra, remembers = self.extra, {d for f in self.fields if f.follows and self.at_points for d in f.domains}
         for ph in self._active_physics():
             for d in ph.domains:
                 ctx = self.context("form", d)
@@ -309,8 +352,8 @@ class NGSystem:
                 for r in r + more if isinstance(r, list) else [add(r, *more)]:
                     r, up = r if isinstance(r, tuple) else (r, 0)       # (term, extra quadrature order)
                     if not is_zero(r):
-                        form += (L ** m.dim * ctx.weight() * r).Compile() * ng.dx(definedon=self.mesh.Materials(d),
-                                                                                 bonus_intorder=extra + up)
+                        rule = {"intrules": self.rules} if d in remembers else {"bonus_intorder": extra + up}
+                        form += (L ** m.dim * ctx.weight() * r).Compile() * ng.dx(definedon=self.mesh.Materials(d), **rule)
             for b, items in ph.boundary_items().items() if boundaries else ():
                 for d in m.sides(b, ph.domains):
                     ctx = self.context("form", d, b)
@@ -338,12 +381,13 @@ class NGSystem:
     def set_time(self, t, a0=0.0, hist=None):
         self.t.Set(float(t))
         self.a0.Set(float(a0))
+        self.still.Set(1.0 if self.transient and a0 == 0 else 0.0)
         if hist is not None:
             self.hist.vec.FV().NumPy()[:] = hist
 
     def set_initial(self, values):
         for f in self.fields:
-            if f.name not in values:
+            if f.name not in values or f.follows:
                 continue
             comp = self.gf.components[self.index[f.name]]
             cf = {d: _cf(self.context("eval", d).ev(values[f.name])) for d in f.domains}
@@ -371,10 +415,65 @@ class NGSystem:
             c[dom, b] = self.context("eval", dom, b)
         return c[dom, b]
 
+    def bring_along(self):
+        """Give the fields that follow the others their values at the end of the step just solved."""
+        if not self.follow - self.frozen:
+            return
+        if self._followers is None:
+            self._followers = []
+            for ph in self._active_physics():
+                for d in ph.domains if self._solved(ph) else ():
+                    for name, v in ph.follow(Context(self.model, StepProvider(self), d)).items():
+                        i = self.index[name]
+                        self._followers.append((ng.GridFunction(self.space.components[i]), _cf(v).Compile(),
+                                                self.mesh.Materials(d), self.slices[i], self._numbers(i, d)))
+        new = []
+        for gf, cf, where, sl, rows in self._followers:
+            if self.at_points:
+                gf.Interpolate(cf, definedon=where)
+            else:
+                gf.Set(cf, definedon=where)
+            new.append((sl.start + rows, gf.vec.FV().NumPy()[rows].copy()))
+        for rows, v in new:                             # at the end, because each formula reads the old values
+            self.x[rows] = v
+
+    def _numbers(self, i, domain):
+        """The numbers of field ``i`` in one domain, counted from its first."""
+        space = self.space.components[i]
+        return np.concatenate([np.fromiter(k, int) for k in (space.GetDofNrs(el) for el in self.mesh.Materials(domain).Elements())])
+
+    def shown(self, name):
+        """A field that follows the others, as a function that can be evaluated anywhere."""
+        if not self.at_points:
+            return self.gf.components[self.index[name]]
+        if self._shown is None:
+            # one order more than the strain has: stresses are small differences of strain and what has relaxed of it
+            space = ng.L2(self.mesh, order=max(self.model.fields[n].order for n in self.follow) + 1)
+            p, v, u = self.space.components[self.index[name]].TrialFunction(), space.TestFunction(), space.TrialFunction()
+            onto, mass = ng.BilinearForm(trialspace=p.space, testspace=space), ng.BilinearForm(space)
+            onto += p * v * ng.dx(intrules=self.rules)
+            mass += u * v * ng.dx(intrules=self.rules)
+            onto.Assemble(), mass.Assemble()
+            self._shown = onto.mat, mass.mat.Inverse(inverse="sparsecholesky"), space, {}
+        onto, inverse, space, cache = self._shown
+        if name not in cache:
+            cache[name] = ng.GridFunction(space), None
+        gf, of = cache[name]
+        now = self.gf.components[self.index[name]].vec
+        if of is None or not np.array_equal(of, now.FV().NumPy()):
+            gf.vec.data = inverse * (onto * now).Evaluate()
+            cache[name] = gf, now.FV().NumPy().copy()
+        return gf
+
     def residual(self):
         self._irradiate()
-        self.form.Apply(self.gf.vec, self._r)
-        return self._r.FV().NumPy()
+        self.form.Apply(self.head, self._r)
+        return self._all(self._r)
+
+    def _all(self, vec):
+        """A vector of the unknowns as numbers for every field: those that follow the unknowns get zero."""
+        v = vec.FV().NumPy()
+        return np.concatenate([v, np.zeros(self.space.ndof - len(v))]) if self.follow else v
 
     @property
     def iterative(self):
@@ -391,7 +490,11 @@ class NGSystem:
             if self._mode == "iterative" and self.exchanges:
                 self.say("  the direct solver is used: the iterative one does not know radiation between surfaces")
                 self._mode = "direct"
-            if self._mode == "iterative" and self.local - self.frozen:
+            if self._mode == "iterative" and any(p.saddle and self._solved(p) for p in self._active_physics()):
+                self.say("  the direct solver is used: the iterative one cannot solve for the mean stress of a nearly "
+                         "incompressible solid yet")
+                self._mode = "direct"
+            if self._mode == "iterative" and self.local - self.follow - self.frozen:
                 self.say("  the direct solver is used: the unknowns inside porous particles are eliminated element by "
                          "element, which the iterative one cannot do yet")
                 self._mode = "direct"
@@ -445,7 +548,7 @@ class NGSystem:
         iterative solver takes the new matrix and keeps its preconditioner while that still works well;
         ``inv = None`` throws the preconditioner away as well."""
         self._irradiate()
-        self.form.AssembleLinearization(self.gf.vec)
+        self.form.AssembleLinearization(self.head)
         if self.iterative:
             if isinstance(self.inv, linear.Iterative):
                 self.inv.release()                  # let go of the old matrix before the new one is made
@@ -479,7 +582,7 @@ class NGSystem:
         return self._direct(r)
 
     def _direct(self, r):
-        self._r.FV().NumPy()[:] = r
+        self._r.FV().NumPy()[:] = r[:self.core.ndof]
         if self.condense:
             self._r.data += self.form.harmonic_extension_trans * self._r
             self._dx.data = self.inv * self._r
@@ -487,7 +590,7 @@ class NGSystem:
             self._dx.data += self.form.inner_solve * self._r
         else:
             self._dx.data = self.inv * self._r
-        return self._dx.FV().NumPy().copy()
+        return self._all(self._dx).copy()
 
     def _give_up(self, reason):
         """The iterative solver failed: a small system goes to the direct solver for the rest of the
@@ -511,7 +614,7 @@ class NGSystem:
 
     def matrix(self):
         """The assembled Jacobian on free unknowns, as a scipy matrix."""
-        self.form.AssembleLinearization(self.gf.vec)
+        self.form.AssembleLinearization(self.head)
         return self._csr()
 
     def _csr(self):
@@ -519,8 +622,9 @@ class NGSystem:
         v, c, ptr = self.form.mat.CSR()
         c = np.asarray(c)
         # a view of NGSolve's own arrays: only the cut to the free unknowns below makes a copy
-        A = sp.csr_matrix((np.asarray(v), c, np.asarray(ptr).astype(c.dtype)), shape=(self.space.ndof,) * 2)
-        return A[self.free_mask][:, self.free_mask]
+        A = sp.csr_matrix((np.asarray(v), c, np.asarray(ptr).astype(c.dtype)), shape=(self.core.ndof,) * 2)
+        free = self.free_mask[:self.core.ndof]
+        return A[free][:, free]
 
     def parallel(self):
         """Worker threads for the duration of a solve. They spin while idle, so they are not kept
@@ -621,9 +725,9 @@ class NGSystem:
 
     def _full_residual(self):
         self._irradiate()
-        r = self.gf.vec.CreateVector()
-        self.form.Apply(self.gf.vec, r)
-        return r.FV().NumPy()
+        r = self.head.CreateVector()
+        self.form.Apply(self.head, r)
+        return self._all(r)
 
     def points(self, text, pts):
         """Values at physical points; NaN outside the shape or where the quantity does not exist."""

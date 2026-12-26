@@ -270,7 +270,7 @@ class Result:
         """Write files for ParaView with the solved fields (and any expressions): one .vtu for a steady
         result, or a .pvd time series with one .vtu per stored time."""
         import meshio
-        exprs = list(exprs or self.model.fields)
+        exprs = list(exprs or (n for n, f in self.model.fields.items() if not f.follows))
         path = Path(path)
         kind = {1: "line", 2: "triangle", 3: "tetra"}[self.model.dim]
 

@@ -15,6 +15,7 @@
     concursus runs model.yaml        the campaign of kept runs (--table, --delete ID, --rename ID LABEL)
     concursus refine model.yaml      mesh-refinement study of the named outputs
     concursus isotherm data.csv      fit adsorption isotherms to measurements, with 95 % intervals and a ranking
+    concursus relaxation data.csv    fit DMA or stress relaxation data, for the settings of a viscoelastic solid
     concursus verify                 run the verification suite
     concursus crosscheck             the same problems solved again with a second solver (scikit-fem)
     concursus gui                    open the desktop window
@@ -277,7 +278,7 @@ def check_info(spec):
     info = {"name": m.name, "dimension": m.dim, "axisymmetric": m.axisymmetric, "axes": list(m.axes),
             "domains": m.geometry.domains(), "boundaries": m.geometry.boundaries(),
             "geometry_dimensions_m": m.geometry.params, "elements": m.mesh.ne,
-            "fields": {f.name: f.label for f in m.fields.values()},
+            "fields": {f.name: f.label for f in m.fields.values() if not f.follows},
             "quantities": m.derived_names(),
             "outer_boundaries_without_a_condition": {
                 p.name: [b for b in m.outer_boundaries(p.domains) if b not in items[p.name] and b != "axis"]
@@ -768,6 +769,59 @@ def _isotherm_into(path, values):
     return f"physics.{beds[0]}"
 
 
+def cmd_relaxation(a):
+    from . import relaxfit as R
+    rep = R.fit(R.read(a.data), a.terms, None if a.ref is None else R.temperature(a.ref), a.use)
+    info = R.as_dict(rep, a.nu)
+    if a.output:
+        out = Path(a.output)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "relaxation.json").write_text(json.dumps(info, indent=1, allow_nan=False))
+        info["files"] = [str(p) for p in (out / "relaxation.json", *R.write_table(rep, out / "relaxation.csv"),
+                                          R.plot(rep, out / "relaxation.png"))]
+    if a.into:
+        if a.nu is None:
+            raise ExprError("--into needs --nu, Poisson's ratio under a sudden load, such as --nu 0.35")
+        info["written"] = _relaxation_into(a.into, info["model"], a.domain)
+    if a.json:
+        return _json(info)
+    print(R.as_text(rep))
+    if "model" in info:
+        print("\nIn a model file, under the physics solid:")
+        for k, v in info["model"].items():
+            print(f"  {k}: " + ("[" + ", ".join(f"{x:.5g}" for x in v) + "]" if isinstance(v, list)
+                               else f"{v:.6g}" if isinstance(v, float) else f'"{v}"' if k == "aT" else str(v)))
+    else:
+        print("\nGive --nu, Poisson's ratio under a sudden load, to have the settings for a model file.")
+    if a.into:
+        print(f"Written into {a.into}, {info['written']}")
+    if a.output:
+        print(f"Saved to {a.output}/")
+
+
+def _relaxation_into(path, values, domain=None):
+    """Set the viscoelastic material of the one solid in a model file, leaving the rest of the file alone."""
+    from .yamlio import load, delete_value, set_value
+    if not Path(path).is_file():
+        raise ExprError(f"there is no model file {path}")
+    text = Path(path).read_text(encoding="utf-8")
+    solids = [i for i, p in enumerate((load(text) or {}).get("physics") or []) if p.get("type") == "solid"]
+    if len(solids) != 1:
+        raise ExprError(f"{path} has {len(solids)} solid physics, so copy the values over by hand")
+    at = ("physics", solids[0]) + (("per_domain", domain) if domain else ())
+    old = load(text)["physics"][solids[0]]
+    if domain:
+        old = (old.get("per_domain") or {}).get(domain) or {}
+    for k in ("aT", "C1", "C2", "Ea", "T_shift", "shift"):
+        if "shift" in values and k in old and k not in values:
+            text = delete_value(text, (*at, k))
+    for k, v in values.items():
+        short = [float(f"{x:.8g}") for x in v] if isinstance(v, list) else float(f"{v:.8g}") if isinstance(v, float) else v
+        text = set_value(text, (*at, k), short)
+    Path(path).write_text(text, encoding="utf-8")
+    return ".".join(map(str, at))
+
+
 def cmd_crosscheck(a):
     try:
         import skfem  # noqa: F401
@@ -881,6 +935,16 @@ def build_parser():
     s.add_argument("--into", metavar="MODEL.yaml", help="write the isotherm into this model file")
     s.add_argument("--use", help="the isotherm to write there (default: the one ranked first)")
     s.add_argument("-o", "--output", help="folder for a table, a picture and the JSON")
+    s = add("relaxation", cmd_relaxation, "fit DMA or stress relaxation data with a sum of exponentials, for a viscoelastic solid")
+    s.add_argument("data", help="CSV with t [s] and E [MPa], or f [Hz], E' [MPa] and E'' [MPa]; G for shear; T [degC] for "
+                   "several temperatures")
+    s.add_argument("--nu", type=float, help="Poisson's ratio under a sudden load, to have the settings for a model file")
+    s.add_argument("--ref", metavar="T", help="reference temperature, such as 20[degC] (default: the middle one measured)")
+    s.add_argument("--terms", type=int, help="number of exponentials to try with (default: as few as follow the data)")
+    s.add_argument("--use", choices=["both", "storage", "loss"], default="both", help="the DMA curve to follow (default both)")
+    s.add_argument("--into", metavar="MODEL.yaml", help="write the material into the solid of this model file")
+    s.add_argument("--domain", help="with --into: for this domain only")
+    s.add_argument("-o", "--output", help="folder for the tables, a picture and the JSON")
     s = add("verify", cmd_verify, "run the verification suite")
     s.add_argument("names", nargs="*"); s.add_argument("--fast", action="store_true", help="skip the slow cases")
     s.add_argument("--detail", action="store_true"); s.add_argument("--report", help="write a Markdown report here")

@@ -157,6 +157,11 @@ class Context:
     def dtt(self, name):
         return self.P.dtt(name)
 
+    def past(self, name):
+        """What the value of a field that ``follows`` is made of: (a0, h, still, old). Its rate over the time
+        step being solved is a0 * value + h, and with ``still`` = 1 (no step taken yet) it keeps the value ``old``."""
+        return self.P.past(name)
+
     def test(self, name):
         return self.P.test(name)
 
@@ -296,6 +301,9 @@ class FieldSpec:
     algebraic: bool = False     # no time derivative: follows the other fields at once (light, not heat)
     local: bool = False         # its equation holds point by point, with no derivative in space: the solver
                                 # eliminates it element by element, so it adds little to the linear system
+    follows: bool = False       # a local field without an equation of its own: at the end of a time step its value
+                                # is a formula in the other fields and its own past (Physics.follow), so it is no
+                                # unknown at all. Residuals reach it through Context.past
 
 
 class Physics:
@@ -307,6 +315,7 @@ class Physics:
     bcs: list = []
     on_surfaces: tuple = ()     # quantities that exist on boundaries only, seen from its own domains
     verified_by: tuple = ()     # names of cases in the verification suite
+    saddle = False              # True when one of its fields has no diagonal of its own, which iterative solvers dislike
 
     def __init__(self, spec: dict, model):
         self.spec, self.model = dict(spec), model
@@ -375,6 +384,10 @@ class Physics:
         any that a module applies by itself to boundaries the file does not mention."""
         return self.conditions
 
+    def follow(self, ctx) -> dict:
+        """{field: value at the end of the time step} for the fields declared with ``follows``."""
+        return {}
+
     def auto_conditions(self) -> list:
         """(boundary, field, value) applied unless the user set something there, e.g. symmetry on the axis."""
         return []
@@ -420,6 +433,10 @@ class Physics:
 
     def check(self) -> list[str]:
         """Warnings about the setup, in plain words."""
+        return []
+
+    def doubts(self, extreme) -> list[str]:
+        """Warnings about a finished answer. ``extreme(expr, domains)`` gives the smallest value of a quantity in it."""
         return []
 
     # ---- helpers

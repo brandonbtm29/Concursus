@@ -30,6 +30,7 @@ SOURCES = {
     "born_wolf": "M. Born and E. Wolf, Principles of Optics, 7th ed., Cambridge University Press, 1999. doi:10.1017/CBO9781139644181",
     "carslaw": "H. S. Carslaw and J. C. Jaeger, Conduction of Heat in Solids, 2nd ed., Clarendon Press, Oxford, 1959",
     "crank": "J. Crank, The Mathematics of Diffusion, 2nd ed., Clarendon Press, Oxford, 1975. ISBN 978-0-19-853411-2",
+    "ferry": "J. D. Ferry, Viscoelastic Properties of Polymers, 3rd ed., Wiley, 1980. ISBN 978-0-471-04894-7",
     "frank_kamenetskii": "D. A. Frank-Kamenetskii, Diffusion and Heat Exchange in Chemical Kinetics, Princeton University Press, "
                          "1955. doi:10.1515/9781400877195",
     "helfferich": "F. Helfferich and G. Klein, Multicomponent Chromatography: Theory of Interference, Marcel Dekker, 1970. "
@@ -84,11 +85,14 @@ SOURCES = {
     "kolibaba": "T. J. Kolibaba et al., Addit. Manuf. 84, 104082 (2024). doi:10.1016/j.addma.2024.104082",
     "lax": "M. Lax, J. Appl. Phys. 48, 3919-3924 (1977). doi:10.1063/1.324265",
     "lee": "J. H. Lee, R. K. Prud'homme and I. A. Aksay, J. Mater. Res. 16, 3536-3544 (2001). doi:10.1557/jmr.2001.0485",
+    "lee_radok": "E. H. Lee, J. R. M. Radok and W. B. Woodward, Trans. Soc. Rheol. 3, 41-59 (1959). doi:10.1122/1.548842",
     "marchi": "C. H. Marchi, R. Suero and L. K. Araki, J. Braz. Soc. Mech. Sci. Eng. 31 (3) (2009). "
               "doi:10.1590/S1678-58782009000300004",
     "mattiasson": "K. Mattiasson, Int. J. Numer. Methods Eng. 17, 145-153 (1981). doi:10.1002/nme.1620170113",
+    "morland": "L. W. Morland and E. H. Lee, Trans. Soc. Rheol. 4, 233-263 (1960). doi:10.1122/1.548856",
     "myers": "A. L. Myers and J. M. Prausnitz, AIChE J. 11, 121-127 (1965). doi:10.1002/aic.690110125",
     "ogata": "A. Ogata and R. B. Banks, U.S. Geological Survey Professional Paper 411-A (1961). doi:10.3133/pp411A",
+    "park_schapery": "S. W. Park and R. A. Schapery, Int. J. Solids Struct. 36, 1653-1675 (1999). doi:10.1016/S0020-7683(98)00055-9",
     "prater": "C. D. Prater, Chem. Eng. Sci. 8, 284-286 (1958). doi:10.1016/0009-2509(58)85035-6",
     "roache": "P. J. Roache, J. Fluids Eng. 124, 4-10 (2002). doi:10.1115/1.1436090",
     "rosen": "J. B. Rosen, J. Chem. Phys. 20, 387-394 (1952). doi:10.1063/1.1700431",
@@ -106,6 +110,7 @@ SOURCES = {
     "warren": "J. A. Warren, J. T. Cabral and J. F. Douglas, Phys. Rev. E 72, 021801 (2005). doi:10.1103/PhysRevE.72.021801",
     "wegscheider": "R. Wegscheider, Z. Phys. Chem. 103, 273-306 (1922; often cited as 1923). doi:10.1515/zpch-1922-10318",
     "wehner": "J. F. Wehner and R. H. Wilhelm, Chem. Eng. Sci. 6, 89-93 (1956). doi:10.1016/0009-2509(56)80014-6",
+    "wlf": "M. L. Williams, R. F. Landel and J. D. Ferry, J. Am. Chem. Soc. 77, 3701-3707 (1955). doi:10.1021/ja01619a008",
     # reports and pages
     "abaqus": "Abaqus 2016 Benchmarks Guide, the chapter on NAFEMS benchmarks, where the target values were read. "
               "https://ceae-server.colorado.edu/v2016/books/bmk/",
@@ -191,6 +196,12 @@ ABOUT = {
     "solid_pure_shear": ("exact", "timoshenko"),
     "solid_self_weight": ("exact", "timoshenko"),
     "solid_spring_and_displacement": ("exact", "timoshenko"),
+    "incompressible_tube": ("exact", "timoshenko"),
+    "large_stretch": ("exact", "bonet"),
+    "creeping_tube": ("exact", "lee_radok timoshenko"),
+    "held_bar": ("exact", "lee_radok"),
+    "polymer_dma": ("exact", "ferry park_schapery"),
+    "cooled_film": ("exact", "morland wlf"),
     # transport, reactions and columns
     "thiele_sphere": ("exact", "thiele bird"),
     "ogata_banks": ("exact", "ogata"),

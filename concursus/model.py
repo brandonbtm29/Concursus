@@ -237,7 +237,7 @@ class Model:
 
     def derived_names(self):
         """name -> description, for every solved field and derived quantity."""
-        out = {f.name: f"{f.label} ({f.unit})" if f.unit else f.label for f in self.fields.values()}
+        out = {f.name: f"{f.label} ({f.unit})" if f.unit else f.label for f in self.fields.values() if not f.follows}
         for ph in self.physics:
             out.update({k: v[0] for k, v in ph.derived().items()})
         return out

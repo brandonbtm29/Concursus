@@ -2,11 +2,11 @@
 
 # Verification cases
 
-The 127 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
+The 133 cases of `concursus verify`, each a model solved and compared with a known answer. A case marked slow is left out by `--fast`. `concursus verify <name> --detail` prints every number of one case. What none of them covers is in the chapter [What has been checked](../verification.md).
 
 None of these answers is a measurement. There are three kinds:
 
-- **exact** (107 cases): a formula or series that solves the same equations
+- **exact** (113 cases): a formula or series that solves the same equations
 - **benchmark** (11 cases): numbers published for a test problem
 - **program** (9 cases): another program, or the same equations solved in a separate way
 
@@ -141,6 +141,12 @@ The numbers in the last column are the [sources](#sources) below the table.
 | `saturating_wire` | Wire in iron that saturates | `magnetic` | exact | Ampere: H = I/(2 pi r) whatever the material, and B follows from B = mu0 mu_r(B) H, solved by root finding for mu_r = 1 + 999/(1 + (B/0.8 T)^4) | 3 |
 | `square_coax` | Capacitance of a square conductor inside a square one | `electrostatics` | benchmark | Capacitance per length over eps0, exact by conformal mapping, tabulated by Hakula, Rasila and Vuorinen (2011): 4.134487, 10.234093 and 34.234915 for an inner side of 0.2, 0.5 and 0.8 of the outer one | 80 |
 | `fisher_wave` | Front that grows and spreads at a constant speed | `species` | exact | Ablowitz and Zeppetella (1979): dc/dt = c'' + c (1 - c) has the exact wave c = (1 + exp((x - 5 t/sqrt(6))/sqrt(6)))^(-2) | 81 |
+| `incompressible_tube` | Tube under pressure, Poisson's ratio 0.4999 and 0.5 | `solid` | exact | Lame: radial stress = A (1 - Ro^2/r^2), hoop stress = A (1 + Ro^2/r^2), whatever Poisson's ratio is | 21 |
+| `creeping_tube` | Polymer tube that creeps under a constant pressure | `solid` | exact | Correspondence principle on the Lame solution (Lee, Radok and Woodward 1959), inverted through its poles | 82, 21 |
+| `held_bar` | Polymer bar stretched at once and held | `solid` | exact | Correspondence principle: E(s) = 9 K G(s)/(3 K + G(s)), inverted through its poles | 82 |
+| `polymer_dma` | Polymer bar stretched back and forth | `solid` | exact | Ferry, Viscoelastic Properties of Polymers: E* = 9 K G*/(3 K + G*) with G* = G(s = i w). The heat made per second is w E'' e^2/2 | 83, 84 |
+| `cooled_film` | Clamped polymer film that is cooled through its glass transition | `solid` | exact | Reduced time with the Williams-Landel-Ferry shift (Morland and Lee 1960): stress = - integral of R(xi - xi') alpha dT, R(s) = 18 K G/(3 K + 4 G) | 85, 86 |
+| `large_stretch` | True stress in a block stretched far | `solid` | exact | St. Venant-Kirchhoff bar: S = E (L^2 - 1)/2, sideways stretch^2 = 1 - nu (L^2 - 1), true stress = S L/(sideways stretch^2) | 44 |
 
 ## Sources
 
@@ -227,3 +233,8 @@ The record of each work was checked against Crossref or a library catalogue in D
 79. Abaqus 2016 Benchmarks Guide, the chapter on NAFEMS benchmarks, where the target values were read. https://ceae-server.colorado.edu/v2016/books/bmk/
 80. H. Hakula, A. Rasila and M. Vuorinen, SIAM J. Sci. Comput. 33, 279-302 (2011), table 3 of arXiv:0906.1261. [doi:10.1137/090763603](https://doi.org/10.1137/090763603)
 81. M. J. Ablowitz and A. Zeppetella, Bull. Math. Biol. 41, 835-840 (1979). [doi:10.1007/BF02462380](https://doi.org/10.1007/BF02462380)
+82. E. H. Lee, J. R. M. Radok and W. B. Woodward, Trans. Soc. Rheol. 3, 41-59 (1959). [doi:10.1122/1.548842](https://doi.org/10.1122/1.548842)
+83. J. D. Ferry, Viscoelastic Properties of Polymers, 3rd ed., Wiley, 1980. ISBN 978-0-471-04894-7
+84. S. W. Park and R. A. Schapery, Int. J. Solids Struct. 36, 1653-1675 (1999). [doi:10.1016/S0020-7683(98)00055-9](https://doi.org/10.1016/S0020-7683%2898%2900055-9)
+85. L. W. Morland and E. H. Lee, Trans. Soc. Rheol. 4, 233-263 (1960). [doi:10.1122/1.548856](https://doi.org/10.1122/1.548856)
+86. M. L. Williams, R. F. Landel and J. D. Ferry, J. Am. Chem. Soc. 77, 3701-3707 (1955). [doi:10.1021/ja01619a008](https://doi.org/10.1021/ja01619a008)

@@ -78,7 +78,7 @@ Time-dependent.
 | `tol` | Error allowed per step | `0.0001` |  | relative to the size of each field; halve it and compare when a number matters |
 | `dt_max` | Largest time step |  | s | blank allows a twentieth of the end time |
 | `dt` | Fixed time step |  | s | switches the automatic step size off |
-| `dt_first` | First time step |  | s | blank starts at a hundred-thousandth of the end time |
+| `dt_first` | First time step |  | s | blank starts at a hundred-thousandth of the end time, or earlier when a material relaxes |
 | `smooth_start` | Apply boundary values before the first step | `false` |  | for boundary values that do not match the starting values |
 | `physics` | Physics solved |  |  | names or types of the physics solved in this step, all of them when blank; the others stay as the step before left them |
 

@@ -71,7 +71,7 @@ _STUDY = {
               "when a number matters"),
         Param("dt_max", "Largest time step", "", "s", "blank allows a twentieth of the end time", optional=True),
         Param("dt", "Fixed time step", "", "s", "switches the automatic step size off", optional=True),
-        Param("dt_first", "First time step", "", "s", "blank starts at a hundred-thousandth of the end time",
+        Param("dt_first", "First time step", "", "s", "blank starts at a hundred-thousandth of the end time, or earlier when a material relaxes",
               optional=True),
         Param("smooth_start", "Apply boundary values before the first step", False, "",
               "for boundary values that do not match the starting values", kind="flag", optional=True),

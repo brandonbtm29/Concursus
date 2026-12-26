@@ -83,7 +83,8 @@ viscosity), Darcy flow, dilute species with reactions and electromigration, pack
 (a linear driving force, or porous particles with film, pore and surface diffusion; linear, Langmuir,
 Freundlich, Sips, Toth, Redlich-Peterson, two-site Langmuir or custom isotherms, also for competing
 solutes), solid mechanics
-(linear, thermal strain, large displacement, vibration modes), electric currents, electrostatics with
+(linear, thermal strain, large displacement, nearly incompressible, creep and relaxation of polymers with a
+time-temperature shift, vibration modes), electric currents, electrostatics with
 the heat a lossy material takes from a radio-frequency field, magnetic fields (2D and
 axisymmetric), light beams absorbed along their path (Beer-Lambert) or at an opaque surface, with
 the heat and the absorbed photons they leave behind, heat radiation between surfaces that see each
@@ -109,17 +110,20 @@ Isotherm fitting: `concursus isotherm data.csv` fits seven isotherms to batch da
 with its 95 % interval, says when the data cannot tell two isotherms apart, and can write the best
 one into a column model.
 
+Polymer data: `concursus relaxation data.csv` fits DMA or stress relaxation data, slides the curves of several
+temperatures onto one, says when storage and loss modulus contradict each other, and can write the material into a model.
+
 Examples: `concursus list examples` shows the complete models that come with it. `infrared_heating` puts a
 plastic sheet under lamps, and `microwave_heating` a polymer slab in front of a metal wall. Four more use light: `uv_cure_coating`, `laser_spot_heating`, `laser_welding` and `turbid_slab`. Four are about adsorption:
 `adsorption_jar` (a batch test in a stirred bottle), `adsorption_column` (from bench numbers, in seconds), `porous_column_2d` and `packed_column`.
 
 ## What has been verified, and what has not
 
-`concursus verify` runs 127 cases: 702 comparisons with closed-form solutions or published benchmark
+`concursus verify` runs 133 cases: 739 comparisons with closed-form solutions or published benchmark
 values, and 44 conservation identities, which are counted apart because they hold on any mesh.
 `concursus verify --report report.md` writes the table. Every case names its source, and the manual lists
 all of them in `docs/reference/verification.md`. 37 cases came with the first build, 25 with
-light and radio-frequency heating, 7 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 1 with strong natural convection, 9 from published test problems and exact solutions (a cavity driven by its
+light and radio-frequency heating, 7 with radiation between surfaces, 4 with waves in flat layers, 9 with porous particles and isotherm fitting, 6 with polymers, 1 with strong natural convection, 9 from published test problems and exact solutions (a cavity driven by its
 lid, a flag behind a cylinder, four NAFEMS tests and others), and the rest from an
 independent audit, which also broke the code on purpose in
 50 places to see which errors the suite would catch: 31 of 50 at first, 48 of 50 now. The full suite
@@ -154,6 +158,10 @@ surface diffusion model of the US EPA (Freundlich). Outlet curves agree within 0
 The isotherm fits reproduce the certified values of a NIST reference data set and the intervals of
 R. In 750 made-up data sets the 95 % intervals held the true constant 92 to 96 % of the time. These
 cases have not been through an audit like the one above.
+
+The polymer cases compare with exact answers from the correspondence principle: a tube that creeps, a bar that is
+held, a bar that is stretched back and forth, and a clamped film cooled through its glass transition. They
+have not been through an audit either, and nothing viscoelastic has been compared with a measurement yet.
 
 `concursus crosscheck` solves 11 problems with no closed-form answer a second time with
 scikit-fem, sharing nothing but the problem statement. All 33 numbers agree within 0.15 %.

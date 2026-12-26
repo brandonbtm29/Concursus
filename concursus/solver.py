@@ -64,15 +64,24 @@ class _Progress:
             self.fn(self.best, self.prefix + text)
 
 
-def _groups(system):
+def _groups(system, follow=False):
+    """{group: slices} of the solved fields, or of those that follow them without being solved for."""
     out = {}
     for f, s in zip(system.fields, system.slices):
-        if f.name not in system.frozen:
+        if f.name not in system.frozen and f.follows == follow:
             out.setdefault(f.group, []).append(s)
     return out
 
 
-def newton(system, log=None, rtol=1e-8, maxit=30, stop=None, reuse=False, progress=None, hurry=False, easy=None):
+def newton(system, *args, **kw):
+    """Solve for the current time or the steady state (see ``_newton``), and bring the fields along that
+    follow the solution by a formula."""
+    its = _newton(system, *args, **kw)
+    system.bring_along()
+    return its
+
+
+def _newton(system, log=None, rtol=1e-8, maxit=30, stop=None, reuse=False, progress=None, hurry=False, easy=None):
     """Damped Newton on the full coupled system. Converged means every field's last update is below
     ``rtol`` of that field, or its residual has dropped to rounding level.
 
@@ -95,6 +104,8 @@ def newton(system, log=None, rtol=1e-8, maxit=30, stop=None, reuse=False, progre
 
     r = system.residual().copy()
     biggest = norms(r)
+    if system.loads is not None:            # small time steps under a constant load: rounding is judged by the whole load
+        biggest = system.loads = {g: max(v, system.loads.get(g, 0.0)) for g, v in biggest.items()}
     noise = 1e-10 if system.iterative else 1e-11        # a residual this small against the largest one is rounding
     owner = {}
     for f, sl in zip(system.fields, system.slices):
@@ -302,6 +313,10 @@ def _doubts(result, log):
     system = result.system
     if result.frequencies:
         return
+    for ph in system.model.physics:
+        if any(f.name not in system.frozen for f in ph.fields()):
+            for text in ph.doubts(lambda expr, domains: _smallest(result, expr, domains)):
+                log.warn(text)
     if any(p.type == "heat" for p in system.model.physics) and "T" not in system.frozen:
         sl = system.slices[system.index["T"]]
         # a state that was stopped by rounding just below zero is not worth a word
@@ -320,6 +335,15 @@ def _doubts(result, log):
             log.warn(f"The balance of {name} does not close: what enters, is produced and is stored differ by "
                      f"{100 * gap:.3g} % of the largest term. The mesh is too coarse, or this is not a real "
                      "solution. Compare with a finer mesh before using the numbers.")
+
+
+def _smallest(result, expr, domains):
+    """The smallest value of a quantity over all stored states."""
+    where, low = result.index, np.inf
+    for i in range(len(result.states)):
+        low = min(low, result.at(i).minimum(expr, domains))
+    result.at(where)
+    return low
 
 
 GAP = 0.1       # a balance this far open is reported (all verification cases and examples stay below it)
@@ -514,18 +538,26 @@ def _march(result, system, model, step, log, stop, progress):
     tol = float(step.get("tol", 1e-4))
     dt_max = num(step.get("dt_max", t_end / 20))
     fixed = step.get("dt")
-    dt = num(fixed) if fixed else num(step.get("dt_first", t_end * 1e-5))
+    first = t_end * 1e-5
+    if _groups(system, follow=True):
+        first = min(first, outs[0] * 1e-2)              # relaxation is asked for over many decades of time
+    dt = num(fixed) if fixed else num(step.get("dt_first", first))
     probes = {o["name"]: o for o in result.output_specs() if o.get("history", True)}
     t = 0.0
     system.set_time(0.0)
     _settle_algebraic(system, model, log, stop)
+    _settle_loads(system, model, log, stop)
     result.store(0.0)
     # Unknown rows without any initial value (e.g. pressure) simply follow from the first step.
     system.apply_dirichlet() if fixed is None and step.get("smooth_start") else None
     x1, x2, dt1, x3, dt2 = system.x.copy(), None, None, None, None
     result.record(0.0, probes)
-    free, groups = system.free_mask, _groups(system)
-    storing = _storing_groups(system)
+    free, groups, memory = system.free_mask, _groups(system), _groups(system, follow=True)
+    storing = _storing_groups(system, memory)
+    if memory:                                          # what a material remembers steers the time step as well
+        groups, free = {**groups, **memory}, free.copy()
+        for sl in (s for own in memory.values() for s in own):
+            free[sl] = True
     peak = {g: 0.0 for g in groups}
     nsteps = rejected = 0
     k_out, a0_fact, told = 0, 1.0, 0.0
@@ -573,6 +605,9 @@ def _march(result, system, model, step, log, stop, progress):
                         if f.any():
                             worst = max(worst, float(np.max(np.abs(system.x[sl][f] - pred[sl][f]))))
                         m = max(m, float(np.max(np.abs(system.x[sl]))))
+                    if g in memory:                     # a part that only moves or swells has no strain but rounding
+                        u = max(float(np.max(np.abs(system.x[sl]))) for sl in groups.get("displacement", ()))
+                        m = max(m, 1e-5 * u / model.geometry.size)
                     peak[g] = max(peak[g], m)
                     err = max(err, c * worst / max(tol * peak[g], 1e-300))
             ok = err <= 1.0 or fixed is not None
@@ -642,10 +677,26 @@ def _settle_algebraic(system, model, log, stop):
     log(f"  starting values of {', '.join(names)} solved for the initial state")
 
 
-def _storing_groups(system):
+def _settle_loads(system, model, log, stop):
+    """A material with a memory answers a load at once before it creeps. The balance at t = 0 is solved for with
+    the memory held, so that the first stored state shows this answer and not a part without its load."""
+    names = [p.name for p in model.physics if any(f.follows and f.name not in system.frozen for f in p.fields())]
+    if not names:
+        return
+    sub = type(system)(model, names, transient=True)
+    sub.x[:] = system.x
+    sub.set_time(0.0)
+    system.loads = sub.loads = {}
+    with sub.parallel():
+        newton(sub, None, stop=stop)
+    system.x[:], system.loads = sub.x, dict(sub.loads)
+    log(f"  the load at the start is carried at once by {', '.join(names)}")
+
+
+def _storing_groups(system, memory=()):
     """Fields with a time derivative steer the time step; pressures, potentials and light do not."""
     skip = {"p", "pd", "V", "displacement"} | {f.group for f in system.fields if f.algebraic}
-    g = [k for k in _groups(system) if k not in skip]
+    g = [k for k in _groups(system) if k not in skip] + list(memory)
     return g or list(_groups(system))
 
 
@@ -657,6 +708,8 @@ def _modes(System, model, step, log, x):
     solid = [p for p in model.physics if p.type == "solid"]
     if not solid:
         raise ExprError("vibration modes need solid mechanics")
+    if solid[0].saddle or any(solid[0].terms.values()):
+        raise ExprError("vibration modes are available for elastic solids without relaxation or incompressible: true only")
     K = System(model, [solid[0].name])
     if x is not None:
         K.x[:] = x
