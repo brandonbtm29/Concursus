@@ -71,7 +71,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `qx` | Conducted heat flux, x (W/m2) |
 | `qy` | Conducted heat flux, y (W/m2) |
 
-Checked by `wall_composite`, `cylinder_conduction`, `erfc_heating`, `graetz_isothermal`, `graetz_flux`, `kohlrausch`, `cavity`, `slab_radiation`, `mms_heat`. See [verification cases](verification.md).
+Checked by `wall_composite`, `cylinder_conduction`, `erfc_heating`, `graetz_isothermal`, `graetz_flux`, `kohlrausch`, `cavity`, `slab_radiation`, `mms_heat`, `nafems_heat`. See [verification cases](verification.md).
 
 ## flow
 
@@ -115,7 +115,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `Q_viscous` | Viscous heating (W/m3) |
 | `vorticity` | Vorticity (1/s) |
 
-Checked by `poiseuille_plane`, `poiseuille_pipe`, `cylinder_benchmark`, `brinkman_channel`, `cavity`, `power_law_pipe`, `duct_3d`, `flow_startup`, `flow_taylor_couette`, `flow_hydrostatic`, `solved_flow_graetz_species`, `conjugate_pipe`. See [verification cases](verification.md).
+Checked by `poiseuille_plane`, `poiseuille_pipe`, `cylinder_benchmark`, `brinkman_channel`, `cavity`, `power_law_pipe`, `duct_3d`, `flow_startup`, `flow_taylor_couette`, `flow_hydrostatic`, `solved_flow_graetz_species`, `conjugate_pipe`, `lid_cavity`, `flag_drag`, `power_law_couette`. See [verification cases](verification.md).
 
 ## darcy
 
@@ -192,7 +192,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `Nx_c` | Diffusive flux of c, x (mol/(m2 s)) |
 | `Ny_c` | Diffusive flux of c, y (mol/(m2 s)) |
 
-Checked by `thiele_sphere`, `ogata_banks`, `taylor_aris`, `prater`, `double_layer`, `species_danckwerts_reactor`, `species_flux_and_transfer`, `solved_flow_graetz_species`. See [verification cases](verification.md).
+Checked by `thiele_sphere`, `ogata_banks`, `taylor_aris`, `prater`, `double_layer`, `species_danckwerts_reactor`, `species_flux_and_transfer`, `solved_flow_graetz_species`, `fisher_wave`. See [verification cases](verification.md).
 
 ## packed_bed
 
@@ -372,7 +372,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `mises` | Von Mises stress (Pa) |
 | `disp` | Displacement magnitude (m) |
 
-Checked by `lame_cylinder`, `kirsch`, `cantilever`, `bimetal`, `thermal_cylinder`, `large_cantilever`, `cantilever_modes`, `bar_3d`, `incompressible_tube`, `creeping_tube`, `held_bar`, `polymer_dma`, `cooled_film`, `large_stretch`. See [verification cases](verification.md).
+Checked by `lame_cylinder`, `kirsch`, `cantilever`, `bimetal`, `thermal_cylinder`, `large_cantilever`, `cantilever_modes`, `bar_3d`, `flag_bending`, `nafems_solids`, `incompressible_tube`, `creeping_tube`, `held_bar`, `polymer_dma`, `cooled_film`, `large_stretch`. See [verification cases](verification.md).
 
 ## currents
 
@@ -454,7 +454,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `we` | Electric energy density (J/m3) |
 | `Q_dielectric` | Dielectric heating, averaged over a cycle (W/m3) |
 
-Checked by `coax_capacitance`, `double_layer`, `es_layers_and_charge`, `rf_heating`. See [verification cases](verification.md).
+Checked by `coax_capacitance`, `double_layer`, `es_layers_and_charge`, `rf_heating`, `square_coax`. See [verification cases](verification.md).
 
 ## magnetic
 
@@ -494,7 +494,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 | `Bnorm` | Flux density magnitude (T) |
 | `wm` | Magnetic energy density, linear material (J/m3) |
 
-Checked by `wire_field`, `solenoid_field`, `magnetic_material_and_eddy`. See [verification cases](verification.md).
+Checked by `wire_field`, `solenoid_field`, `magnetic_material_and_eddy`, `saturating_wire`. See [verification cases](verification.md).
 
 ## beam
 

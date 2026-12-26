@@ -68,8 +68,8 @@ class Solid(Physics):
         BC("free", "Free"),
     ]
     verified_by = ("lame_cylinder", "kirsch", "cantilever", "bimetal", "thermal_cylinder", "large_cantilever",
-                   "cantilever_modes", "bar_3d", "incompressible_tube", "creeping_tube", "held_bar", "polymer_dma",
-                   "cooled_film", "large_stretch")
+                   "cantilever_modes", "bar_3d", "flag_bending", "nafems_solids", "incompressible_tube", "creeping_tube",
+                   "held_bar", "polymer_dma", "cooled_film", "large_stretch")
 
     def __init__(self, spec, model):
         super().__init__(spec, model)
