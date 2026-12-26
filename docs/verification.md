@@ -16,7 +16,7 @@ concursus verify --report report.md
 concursus crosscheck
 ```
 
-The suite has [133 cases](reference/verification.md): 739 comparisons with closed-form or published values and 44 conservation checks. Every
+The suite has [134 cases](reference/verification.md): 743 comparisons with closed-form or published values and 44 conservation checks. Every
 case names the book, paper or program its answer comes from, and the list is at the end of that page. None of them is a measurement. The full suite takes about 10 minutes. `--fast` leaves out the slowest four. `crosscheck` solves 11 problems that have no closed-form answer a second
 time with another program, scikit-fem. All 33 numbers agree within 0.15 %.
 

@@ -115,7 +115,7 @@ def _newton(system, log=None, rtol=1e-8, maxit=30, stop=None, reuse=False, progr
     if guessed:
         r = system.residual().copy()
         biggest = {g: max(biggest[g], v) for g, v in norms(r).items()}
-    crawl = 0
+    crawl, kept = 0, None
     prev, refresh, update, easy = None, not reuse, 0.0, 1e-2 if guessed else easy
     for it in range(1, maxit + 1):
         if stop and stop():
@@ -175,6 +175,9 @@ def _newton(system, log=None, rtol=1e-8, maxit=30, stop=None, reuse=False, progr
                 r = system.residual().copy()
                 refresh, prev = True, None
                 continue
+            if kept is not None:        # what is left of the other equation is rounding as well
+                system.x[:] = x0
+                return it - 1
             raise NotConverged("Newton steps keep failing. Try starting from a smaller load or flow (a ramp).")
         biggest = {g: max(biggest[g], now[g]) for g in groups}
         du = norms(step * dx)
@@ -192,8 +195,13 @@ def _newton(system, log=None, rtol=1e-8, maxit=30, stop=None, reuse=False, progr
         easy = None if reuse else max(system.linear.tol, 0.1 * min(0.1, max(
             ahead[g] / size[g] if size[g] > 0 else 0.0 for g in groups)))
         quiet = {g: ahead[g] <= 10 * max(du[g], rtol * size[g]) for g in groups}
-        done = all(now[g] <= noise * biggest[g] or (quiet[g] and (left * du[g] <= rtol * size[g] or size[g] == 0))
-                   for g in groups)
+        still = {g for g in groups if quiet[g] and (left * du[g] <= rtol * size[g] or size[g] == 0)}
+        done = all(g in still or now[g] <= noise * biggest[g] for g in groups)
+        # A residual at rounding level is not enough while another equation of the same physics is far from solved:
+        # an error in the concentration in the pores shows in the isotherm, not in its own balance. Such a state
+        # is kept, and further steps are taken for as long as they bring that other equation down.
+        far = {h: now[h] for g in groups if g not in still for h in partners[g] if now[h] > max(noise, 10 * rtol) * biggest[h]}
+        stuck = done and kept is not None and all(v > 0.5 * kept.get(h, np.inf) for h, v in far.items())
         if log:
             log(f"  iteration {it}: largest relative update {update:.1e}" + (f", damped {step:g}" if step < 1 else "")
                 + system.linear_note())
@@ -202,14 +210,17 @@ def _newton(system, log=None, rtol=1e-8, maxit=30, stop=None, reuse=False, progr
             raise NotConverged("Newton steps are getting very short.")
         if progress:
             progress(min(0.95, float(np.log(max(update, rtol)) / np.log(rtol))) if update < 1 else 0.0, f"iteration {it}")
-        if step == 1.0 and done:
+        if step == 1.0 and done and not far or stuck:
             return it
+        kept = far if done and (step == 1.0 or kept is not None) else None
         if reuse and system.iterative and step == 1.0 and all(v <= 0.1 * rtol * size[g] for g, v in ahead.items()):
             return it       # time stepping: the next correction, estimated for the damping test, is negligible
         if fresh and ratio is not None and update < 1e-6 and ratio > 0.3:
             return it                                   # stagnated at rounding level
         refresh = not reuse or step < 1 or (not fresh and ratio is not None and ratio > 0.25) or it >= 6
         prev = update
+    if kept is not None:
+        return maxit
     raise NotConverged(f"no convergence in {maxit} iterations (last relative update {update:.1e}).")
 
 

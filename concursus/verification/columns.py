@@ -158,6 +158,44 @@ def trace_jar_freundlich():
             yield Check(f"left after {t / 3600:g} h, starting from {unit}", r.at(i).value("c", 0.005) / c0, float(ref), 1e-3)
 
 
+@case("steep_jar_surface_diffusion", "Uptake from a stirred jar into grains with surface diffusion only, steep Freundlich isotherm",
+      ["porous_bed"],
+      "Finite volumes over the radius of the grain (200 shells, finer toward the surface) with the loading as unknown, "
+      "integrated by scipy (BDF, 1e-7)")
+def steep_jar_surface_diffusion():
+    from scipy.integrate import solve_ivp
+    from scipy.optimize import brentq
+    from scipy.sparse import lil_matrix
+    dose, rho, r_p, kf, Ds, K, n, shells = 0.03, 600.0, 5e-5, 2e-5, 1e-15, 200.0, 0.25, 200
+    eps = 1 - dose / rho
+    edge = r_p * (1 - np.linspace(1, 0, shells + 1) ** 2.2)
+    mid, volume = (edge[1:] + edge[:-1]) / 2, np.diff(edge ** 3) / 3
+    inward = rho * Ds / (r_p - mid[-1])
+    times = [float(x) * 86400 for x in (0.1, 0.5, 1.5, 10)]
+
+    def rates(t, y):
+        # the liquid at the surface: what crosses the film is what spreads from the surface into the outer shell
+        c, q = y[0], y[1:]
+        top = max(c, (max(q[-1], 0.0) / K) ** (1 / n)) * (1 + 1e-9) + 1e-30
+        flux = kf * (c - brentq(lambda s: kf * (c - s) - inward * (K * s ** n - q[-1]), 0.0, top, xtol=1e-16))
+        through = np.concatenate([[0.0], Ds * np.diff(q) / np.diff(mid) * edge[1:-1] ** 2, [flux / rho * r_p ** 2]])
+        return np.concatenate([[-3 * (1 - eps) / r_p * flux / eps], np.diff(through) / volume])
+
+    pattern = lil_matrix((shells + 1, shells + 1))
+    for k in (-1, 0, 1):
+        pattern.setdiag(1, k)
+    pattern[0, -1] = 1
+    ref = solve_ivp(rates, (0, times[-1]), np.eye(1, shells + 1)[0], method="BDF", t_eval=times, rtol=1e-7, atol=1e-10,
+                    jac_sparsity=pattern)
+    bed = {"type": "porous_bed", "velocity": "none", "eps": eps, "R_p": r_p, "rho_p": rho, "D_p": 0, "D_s": Ds, "k_f": kf,
+           "isotherm": "freundlich", "Kf": K, "nf": n, "n_r": 15, "initial": {"c": 1.0}}
+    r = quiet({"geometry": {"template": "line", "params": {"L": 0.01}}, "mesh": {"h": 0.01}, "physics": [bed],
+               "study": {"type": "transient", "times": times}})
+    for i, (t, left) in enumerate(zip(times, ref.y[0]), 1):
+        # both programs approximate here, so the size of the difference is judged against the start
+        yield Check(f"1 + left after {t / 86400:g} days", 1 + r.at(i).value("c", 0.005), 1 + float(left), 5e-4)
+
+
 @case("isotherm_columns", "Breakthrough width for the isotherms with more parameters", ["packed_bed"],
       "Constant-pattern front for linear driving force uptake: k dt = dq / (q*(c) - q) with q = q0 c/c0, by quadrature")
 def isotherm_columns():
