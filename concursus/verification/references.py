@@ -119,6 +119,8 @@ SOURCES = {
     "featflow_fsi": "FeatFlow, Fluid-structure benchmark, tests CFD and CSM, TU Dortmund, where the values were read. "
                     "https://wwwold.mathematik.tu-dortmund.de/~featflow/en/benchmarks/cfdbenchmarking/fsi_benchmark.html",
     "fluent": "Ansys Fluent Theory Guide, section on the P-1 radiation model",
+    "howell_siegel": "J. R. Howell and R. Siegel, Thermal Radiation Heat Transfer, volume 2, NASA SP-164 (1969). "
+                     "https://ntrs.nasa.gov/citations/19690020939",
     "nabh": "G. Nabh, On High Order Methods for the Stationary Incompressible Navier-Stokes Equations, University of Heidelberg, "
             "Preprint 42/98 (1998)",
     "nafems": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB Rev. 3 (1990)",
@@ -264,7 +266,7 @@ ABOUT = {
     "radiation_bands": ("exact", "incropera modest"),
     "radiation_cooling": ("exact", "incropera"),
     "mirror_groove": ("exact", "sparrow_1965 sparrow_1962 modest"),
-    "mirror_tube": ("exact", "modest"),
+    "mirror_tube": ("exact", "howell_siegel modest"),
     "wave_slab": ("exact", "born_wolf"),
     "wave_stack_oblique": ("exact", "born_wolf"),
     "wave_microwave_slab": ("exact", "metaxas born_wolf"),
