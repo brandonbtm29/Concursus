@@ -261,6 +261,8 @@ strains. A viscoelastic solid adds `aT_shift` and `Q_visc`.
   a few percent.
 - Relaxation is linear: twice the strain gives twice the stress at every moment. Real polymers leave this at strains of about 1 %, or
   less near the yield stress.
+- Near the glass transition a few kelvin change the answer a lot. In a comparison with published tests on two polyurethanes
+  ([what has been checked](verification.md#the-few-measurements)) the relaxation was right except there.
 - Only the shear stiffness relaxes. The volume answers at once and elastically. Physical aging and drying are not included.
 - Cure shrinkage in a polymer whose stiffness grows during cure needs another material law and is not built.
 

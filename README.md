@@ -161,7 +161,9 @@ cases have not been through an audit like the one above.
 
 The polymer cases compare with exact answers from the correspondence principle: a tube that creeps, a bar that is
 held, a bar that is stretched back and forth, and a clamped film cooled through its glass transition. They
-have not been through an audit either, and nothing viscoelastic has been compared with a measurement yet.
+have not been through an audit either. One published experiment was compared outside this repository: two polyurethanes
+squeezed and held for ten minutes at five temperatures (Commins and Siviour 2023). The fraction of stress left is within 0.035 of the
+measured mean in nine of ten conditions. In the tenth, inside the glass transition, 0.37 is left and 0.54 was measured. The stiffness was not confirmed.
 
 `concursus crosscheck` solves 11 problems with no closed-form answer a second time with
 scikit-fem, sharing nothing but the problem statement. All 33 numbers agree within 0.15 %.
@@ -238,7 +240,7 @@ Not verified, so treat with care:
   (Tiwari et al. 2011). The averages of four layers after 3 minutes agree with the measured ones
   within 2.3 K and with the authors' FEMLAB model within 1 K. Two cautions: the authors had
   chosen the voltage to match this experiment, and it only fits when read as a peak value.
-- Solids, flow and porous flow against measurements, beyond three published experiments run outside this repository. A steel strip bent
+- Solids, flow and porous flow against measurements, beyond the polyurethanes above and three published experiments run outside this repository. A steel strip bent
   far by a hanging load (Beléndez et al. 2003, 2005) agrees within 1.9 %, solved as a thicker strip of the same bending stiffness
   because the real one, 1000 times longer than thick, did not converge. Salt water pushing into a sand tank (Goswami and
   Clement 2007) agrees in two of three steady states. In the third the foot of the wedge is 3.4 cm too far, at 41.0 cm.
@@ -260,7 +262,7 @@ Not verified, so treat with care:
   600, where it needed steps. At 1000 it also converged, in about 24 minutes with other work running. Solids work for bulky and beam-like parts (tested to 500,000 unknowns)
   and fail on thin plates. With the iterative solver forced on, the 109 fast verify cases pass, 9 of
   them with the direct solver finishing at least one linear system.
-- Outside light and RF heating nothing has been compared with experiments.
+- Anything else against experiments. The comparisons named here and in [docs/verification.md](docs/verification.md) are all there are.
 - Other Python versions. It is tested on Linux, macOS (Apple silicon) and Windows with Python 3.12 only.
 
 A source that switches on or off abruptly in time is stepped over, not hit exactly: a 2 second heat pulse
