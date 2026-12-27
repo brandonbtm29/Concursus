@@ -279,6 +279,8 @@ def test_shape_view(app, pin):
         assert view.scene.name_at(*spot) == ("boundary", "bottom")
         hover(app, view, spot)
         assert view.info.text() == "Boundary bottom"            # hovering names the face
+        app.sendEvent(view.plotter, QtCore.QEvent(QtCore.QEvent.Type.Leave))
+        assert "2 boundaries" in view.info.text()               # and leaving the picture brings the summary back
         click(app, view, spot)
         assert picked == [("boundary", "bottom")]
         view.look("iso")

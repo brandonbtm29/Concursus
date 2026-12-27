@@ -1050,6 +1050,7 @@ class FormPanel(QtWidgets.QScrollArea):
         for table in self.page.findChildren(NameTable):         # named values stand in rows, not in fields
             if key in table.names():
                 table.table.setCurrentCell(table.names().index(key), 1)
+                table.table.scrollToTop()                       # it is as high as its rows, so nothing should move
                 table.table.setFocus(Qt.FocusReason.ShortcutFocusReason)
                 return True
         path = self.document.selection
