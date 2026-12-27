@@ -40,6 +40,7 @@ Each chapter gives the equation, what it assumes, a model that runs as printed, 
 - [What has been checked](verification.md): which answers have been compared with something, and which have not. Read this
   before you rely on a number.
 - [When something goes wrong](troubleshooting.md)
+- [Security and threat model](SECURITY.md): what can go wrong with a model file from somebody else, and how to report a problem.
 - [Changes in meaning](changes.md): cases where the same model file gives another answer than an earlier version did.
 
 ## Reference
