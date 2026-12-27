@@ -659,12 +659,15 @@ def cmd_runs(a):
         return _json([r.info() for r in runs])
     if not runs:
         return print(f"No runs are kept in {C.runs_dir(a.model)}/ yet. Keep one with: concursus run {a.model} --keep")
+    edited = C.edits(C.list_runs(a.model))
     for r in runs:
         line = f"{r.id:>4}  {r.status:8} {r.seconds:>8.1f} s  {r.label}"
         if r.sweep:
             line += f"  [sweep {r.sweep}" + (f", run {r.sweep_index}]" if r.sweep_index else "]")
         if r.values and r.sweep is None:
             line += "  [" + ", ".join(f"{k} = {_num(v)}" for k, v in r.values.items()) + "]"
+        if r.id in edited:
+            line += f"  [{C.edits_text(edited[r.id])}]"
         if r.outputs:
             line += "   " + ", ".join(f"{k} = {_num(v)}" for k, v in r.outputs.items())
         if r.error:

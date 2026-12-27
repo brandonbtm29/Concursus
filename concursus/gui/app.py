@@ -16,9 +16,9 @@ from . import style
 from .dock import Dock
 from .document import Document
 from .filepane import FilePane, TextEditor
-from .forms import FormPanel
+from .forms import FormPanel, settings
 from .results import ResultsWorkspace
-from .runner import Runner
+from .runner import Runner, command_text
 from .tree import ModelTree, ProblemsPanel
 
 APP_NAME = "Concursus"
@@ -166,7 +166,7 @@ class Window(QtWidgets.QMainWindow):
         self.document.undo_stack.cleanChanged.connect(lambda *_: self._title())
         self.runner.started.connect(self._run_started)
         self.runner.finished.connect(self._run_finished)
-        self.runner.run_kept.connect(lambda *_: self.results.refresh_runs())
+        self.runner.run_kept.connect(self._run_kept)
         self.runner.progress.connect(lambda f, text: self.statusBar().showMessage(f"{f:.0%}  {text}"))
         self._shortcuts()
         self._title()
@@ -210,6 +210,10 @@ class Window(QtWidgets.QMainWindow):
         files.addAction("Add the app icon", self.add_icon)
         files.addAction("Update Concursus", self.update_app)
         self.addActions(files.actions())
+        if sys.platform == "darwin":                            # the menu bar at the top of a Mac's screen
+            on_top = self.menuBar().addMenu("File")
+            on_top.addActions([a for a in files.actions() if a not in (self.a_undo, self.a_redo)][:3])
+            self.menuBar().addMenu("Edit").addActions([self.a_undo, self.a_redo])
         menu = QtWidgets.QPushButton("File")
         menu.setMenu(files)
         row.addWidget(menu)
@@ -235,10 +239,12 @@ class Window(QtWidgets.QMainWindow):
         self.find = QtWidgets.QLineEdit()
         self.find.setPlaceholderText("Find a setting")
         self.find.setFixedWidth(190)
-        self._names = QtCore.QStringListModel(self)
+        self._names, self._found_paths = QtCore.QStringListModel(self), {}
         done = QtWidgets.QCompleter(self._names, self)
         done.setCaseSensitivity(QtCore.Qt.CaseSensitivity.CaseInsensitive)
         done.setFilterMode(QtCore.Qt.MatchFlag.MatchContains)
+        done.setMaxVisibleItems(14)
+        done.popup().setMinimumWidth(520)                       # the whole line of a setting, wider than the box
         done.activated[str].connect(self._found)
         self.find.setCompleter(done)
         self.find.returnPressed.connect(lambda: self._found(self.find.text()))
@@ -265,7 +271,8 @@ class Window(QtWidgets.QMainWindow):
     def _title(self):
         name = self.document.path.name if self.document.path else "Untitled model"
         star = " *" if self.document.dirty else ""
-        self.setWindowTitle(f"{name}{star} - {APP_NAME}")
+        called = str((self.document.spec or {}).get("name") or "")
+        self.setWindowTitle(f"{called + ', ' if called else ''}{name}{star} - {APP_NAME}")
         self.file_label.setText(f"<b>{name}</b>{star}")
         self.file_label.setToolTip(str(self.document.path or "Not saved yet"))
 
@@ -273,27 +280,24 @@ class Window(QtWidgets.QMainWindow):
     def _changed(self):
         self._title()
         self._shape_timer.start()
-        labels = {}
-        stack = [(self.document.nodes(), "")]
-        while stack:
-            node, lead = stack.pop()
-            text = f"{lead}{node.label}"
-            if node.path:
-                labels[text] = node.path
-            stack += [(c, f"{text} > " if node.path else "") for c in node.children]
-        self._found_paths = labels
-        self._names.setStringList(sorted(labels))
+        self._found_paths = settings(self.document)
+        self._names.setStringList(sorted(self._found_paths))
 
     def _found(self, text):
-        path = getattr(self, "_found_paths", {}).get(text)
-        if path is None:
-            hits = [p for t, p in getattr(self, "_found_paths", {}).items() if text.lower() in t.lower()]
-            path = hits[0] if hits else None
-        if path is None:
+        """Go to a part of the model or to a single setting. Part of a name is enough."""
+        text = text.strip()
+        if not text:
+            return
+        hits = [text] if text in self._found_paths else sorted(
+            (t for t in self._found_paths if text.lower() in t.lower()),
+            key=lambda t: (text.lower() not in t.split(" > ")[-1].lower(), len(t), t))
+        if not hits:
             return self.statusBar().showMessage(f"Nothing in this model is called '{text}'.", 5000)
+        path, key = self._found_paths[hits[0]]
         self.show_workspace(0)
         self.document.select(path)
-        self.find.clear()
+        self.form.focus_setting(key)
+        QtCore.QTimer.singleShot(0, self.find, self.find.clear)     # the list writes its choice into the box after this
 
     def _show_shape(self):
         spec = self.document.spec
@@ -324,21 +328,41 @@ class Window(QtWidgets.QMainWindow):
             elif node is not None and node.kind == "physics":
                 d = self.document.get(path + ("domains",)) or self.document.get(path + ("domain",)) or []
                 self.shape3d.highlight("domain", [d] if isinstance(d, str) else list(d))
+            elif node is not None and node.kind == "material":
+                self.shape3d.highlight("domain", [path[-1]] if path[-1] in self.document.domains() else [])
             else:
                 self.shape3d.highlight("boundary", [])
         except Exception:                                       # noqa: BLE001
             pass
 
     def _picked(self, kind, name):
-        """A face clicked in the shape picture selects the first setting that names it."""
-        stack = [self.document.nodes()]
+        """A click in the shape picture selects the first setting that names the face or domain. For a domain that
+        is a physics module solved there by name, then one with own values for it, then its material, and last
+        what holds for every domain."""
+        nodes, stack = [], [self.document.nodes()]
         while stack:
             node = stack.pop(0)
-            wanted = "boundary" if kind == "boundary" else "physics"
-            if node.kind == wanted and (name in node.path or name in node.label.split(":")[0].split(", ")):
-                return self.document.select(node.path)
+            nodes.append(node)
             stack += node.children
-        self.statusBar().showMessage(f"{name}: nothing is set on this {kind} yet. Add a condition from the tree.", 6000)
+        get = self.document.get
+
+        def solved_in(n):
+            on = get((*n.path, "domains")) or get((*n.path, "domain")) or []
+            return [on] if isinstance(on, str) else list(on)
+        if kind == "boundary":
+            tests = [lambda n: n.kind == "boundary" and (name in n.path or name in n.label.split(":")[0].split(", "))]
+        else:
+            tests = [lambda n: n.kind == "physics" and name in solved_in(n),
+                     lambda n: n.kind == "physics" and name in (get((*n.path, "per_domain")) or {}),
+                     lambda n: n.path == ("materials", name),
+                     lambda n: n.kind == "physics" and not solved_in(n),
+                     lambda n: n.path == ("materials", "all") or n.path == ("materials",) and isinstance(get(n.path), str)]
+        for test in tests:
+            hit = next((n for n in nodes if test(n)), None)
+            if hit is not None:
+                return self.document.select(hit.path)
+        self.statusBar().showMessage(f"{name}: nothing is set on this {kind} yet. Add a condition from the tree."
+                                     if kind == "boundary" else f"{name}: nothing is set on this domain yet.", 6000)
 
     def show_workspace(self, i):
         self.pages.setCurrentIndex(i)
@@ -419,16 +443,12 @@ class Window(QtWidgets.QMainWindow):
         self.document.validate_now()
         errors, warnings = self.problems.counts()
         self.dock.show_tab("problems")
-        self.dock.add_command(f"concursus check {self._quoted()}")
+        self.dock.add_command(command_text(["check", str(self.document.path or "model.yaml")]))
         if errors or warnings:
             self.statusBar().showMessage(f"{errors} to fix, {warnings} to look at. They are listed under Problems.", 8000)
         else:
             self.statusBar().showMessage("Nothing to fix. The model is ready to run.", 8000)
         return not errors
-
-    def _quoted(self):
-        from .runner import command_text
-        return command_text([str(self.document.path or "model.yaml")])
 
     def _ready(self):
         """Save before a run, since the run reads the file. False when there is something to fix first."""
@@ -470,12 +490,18 @@ class Window(QtWidgets.QMainWindow):
         self.show_workspace(0)
         self.tree.add_sweep()
 
+    def _run_kept(self, *_):
+        self._kept += 1
+        self.results.refresh_runs()
+
     def _run_started(self, command):
+        self._kept = 0
         self.b_run.setEnabled(False)
         self.b_stop.setEnabled(True)
         self.statusBar().showMessage(command)
 
     def _run_finished(self, status, folder):
+        study = self.runner.command.split(" ")[1:2] == ["refine"]
         self.b_run.setEnabled(True)
         self.b_stop.setEnabled(False)
         self.results.refresh_runs()
@@ -483,8 +509,13 @@ class Window(QtWidgets.QMainWindow):
             self.result_folder = folder
             self.results.show_run(folder)
             self.show_workspace(1)
-        said = {"done": "Done. The run is kept in the campaign.", "stopped": "Stopped. What was computed so far is kept.",
-                "failed": "The run failed. The log says why."}
+        if study and status == "done":
+            self.dock.show_tab("log")
+        runs = f"{self._kept} runs are" if self._kept > 1 else "The run is"
+        said = {"done": "Done. The Log tab shows how much each output still changes. A mesh study is not kept as a run." if study
+                else f"Done. {runs} kept in the campaign." if self._kept else "Done. Nothing was kept in the campaign.",
+                "stopped": "Stopped. What was computed so far is kept." if self._kept else "Stopped. Nothing was kept.",
+                "failed": "The mesh study failed. The log says why." if study else "The run failed. The log says why."}
         self.statusBar().showMessage(said.get(status, status), 10000)
 
     # ---- app icon and update

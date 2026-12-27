@@ -171,6 +171,9 @@ concursus runs fin.yaml --rename 2 "double air"
 concursus runs fin.yaml --delete 1
 ```
 
+When you edit the model file between two runs, the later one is listed with the settings that differ from the run before it, and the
+table has them in a column `changed`. Values given with `--set` have columns of their own.
+
 `--delete` removes the folder for good. Nothing about a run is stored anywhere else.
 
 ## Driving it from a script

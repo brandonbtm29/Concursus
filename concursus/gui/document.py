@@ -313,8 +313,14 @@ class Document(QtCore.QObject):
             except Exception:                                   # noqa: BLE001  (odd text must not break the tree)
                 pass
             root.children.append(n)
+        if self.empty():
+            root.status = "off"
         self._status(root)
         return root
+
+    def empty(self):
+        """True while nothing is in the model file yet."""
+        return self.spec is not None and not self.spec
 
     def _status(self, node):
         levels = {p.level for p in self.problems_at(node.path)}
@@ -328,7 +334,7 @@ class Document(QtCore.QObject):
 
     def _fill_geometry(self, n, v):
         from ..geometry import TEMPLATES
-        v = v if isinstance(v, dict) else {"template": "rectangle"} if not v else {}
+        v = v if isinstance(v, dict) else {"template": "rectangle"} if not v and not self.empty() else {}
         name = v.get("template")
         n.hint = (TEMPLATES[name].label if _pick(TEMPLATES, name) else str(name) if name else
                   "Shape list" if "shapes" in v else "STEP file" if "step" in v else "")

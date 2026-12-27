@@ -316,6 +316,11 @@ class _Scene:
         except Exception:                                       # noqa: BLE001
             pass                                                # the small axes are a nicety
 
+    def _empty(self):
+        """Take everything out of the picture. PyVista takes the lights out as well, so they are put back."""
+        self.p.clear()
+        self.p.enable_lightkit()
+
     def look(self, view=None):
         """Turn to a named view (iso, +x, -x, +y, -y, +z, -z) and fit the picture."""
         vec, up = VIEWS.get(view or ("+z" if self.flat else "iso"), VIEWS["iso"])
@@ -362,6 +367,29 @@ def _label_points(ds, kind, names_):
     return out
 
 
+def _spread_labels(groups, bounds):
+    """Label points for a flat shape, moved apart where the names would cover each other. ``groups`` is a list
+    of (dataset, kind, names). A name is written to the right of its point and takes about 2 % of the shape's
+    width for each letter and 6 % of it in height. Small parts choose first, near their middle. A name that
+    finds no room on its own part stands just below or above it."""
+    size, todo = max(np.ptp(np.array(bounds).reshape(3, 2), axis=1).max(), 1e-300), []
+    out, taken = {kind: {} for _, kind, _ in groups}, []
+    for ds, kind, names_ in groups:
+        if ds.n_cells:
+            centres, index = np.asarray(ds.cell_centers().points), np.asarray(ds.cell_data[kind])
+            todo += [(np.ptp(c, axis=0).max(), kind, name, c) for i, name in enumerate(names_) if len(c := centres[index == i])]
+    for _, kind, name, c in sorted(todo, key=lambda x: x[0]):
+        spots = np.concatenate([c, c - (0, 0.07 * size, 0), c + (0, 0.07 * size, 0)])
+        cost = np.linalg.norm(spots - c.mean(axis=0), axis=1) / size + np.repeat((0, 0.2, 0.25), len(c))
+        for other, q in taken:
+            dx = spots[:, 0] - q[0]
+            cost += 10 * ((dx < 0.02 * size * (len(other) + 1)) & (-dx < 0.02 * size * (len(name) + 1))
+                          & (abs(spots[:, 1] - q[1]) < 0.06 * size))
+        out[kind][name] = spots[np.argmin(cost)]
+        taken.append((name, out[kind][name]))
+    return out
+
+
 def shape_parts(model, revolve=None):
     """Everything ``ShapeScene`` draws for a model, worked out without a plotter so a thread can do it:
     the named boundaries, the domains, the rims of the faces and where the name labels go."""
@@ -376,8 +404,9 @@ def shape_parts(model, revolve=None):
     solid = model.dim == 3 or bool(revolve)
     parts = dict(faces=faces, body=body, solid=solid, boundaries=names(faces), domains=names(body, "domain"),
                  rims=_edges(pv, faces, np.asarray(faces.cell_data["boundary"])) if solid and faces.n_cells else None)
-    parts["labels"] = {"boundary": _label_points(faces, "boundary", parts["boundaries"]),
-                       "domain": _label_points(body, "domain", parts["domains"])}
+    parts["labels"] = ({"boundary": _label_points(faces, "boundary", parts["boundaries"]),
+                        "domain": _label_points(body, "domain", parts["domains"])} if solid else
+                       _spread_labels([(faces, "boundary", parts["boundaries"]), (body, "domain", parts["domains"])], faces.bounds))
     nd, nb = len(parts["domains"]), len(parts["boundaries"])
     parts["summary"] = (f"{nd} domain{'s' * (nd != 1)}, {nb} boundar{'ies' if nb != 1 else 'y'}, "
                         f"{model.mesh.ne} elements, {_size_text(faces)}")
@@ -394,7 +423,7 @@ class ShapeScene(_Scene):
         self._shown, self._luts = {}, {}
 
     def clear(self, note=""):
-        self.p.clear()
+        self._empty()
         self.parts, self._shown, self._luts = None, {}, {}
         if note:
             self._note(note)
@@ -402,7 +431,7 @@ class ShapeScene(_Scene):
 
     def build(self, parts, keep_camera=False):
         pv = _pv()
-        self.p.clear()
+        self._empty()
         self.parts, self._shown, self._luts = parts, {}, {}
         changed, self.flat = self.flat == parts["solid"], not parts["solid"]
         for kind, key in (("boundary", "boundaries"), ("domain", "domains")):
@@ -435,6 +464,7 @@ class ShapeScene(_Scene):
                                                       show_scalar_bar=False)
         line = dict(line_width=width, point_size=3.5 * width, render_points_as_spheres=True) if self.flat else {}
         actor = self.p.add_mesh(ds, name=name, opacity=opacity, lighting=not self.flat, edge_color=COLORS["muted"],
+                                ambient=0.4, diffuse=0.75,      # light enough for the soft colours to stay soft
                                 show_edges=self.edges and name.startswith("body" if self.flat else "faces"),
                                 reset_camera=False, render=False, **look, **line)
         self._shown[name] = (actor, ds, kind)
@@ -560,7 +590,7 @@ class FieldScene(_Scene):
         self.draw()
 
     def _wipe(self, note=""):
-        self.p.clear()
+        self._empty()
         self.p.clear_plane_widgets()
         self._key = self._widget = self._bar = None
         self._data, self._actors, self.message = {}, {}, note
@@ -649,6 +679,7 @@ class FieldScene(_Scene):
                 field = src.contour(values(), scalars=expr)
         cmap = s.get("cmap") or CMAPS.get(expr, "viridis")
         style = {"field": dict(scalars=expr, cmap=cmap, show_scalar_bar=False, lighting=lit,
+                               ambient=0.8, diffuse=0.25,       # so that shade does not read as another value
                                show_edges=bool(s.get("mesh")), edge_color=COLORS["muted"], line_width=1),
                  "lines": dict(color=COLORS["ink"], line_width=1, opacity=0.6, lighting=False),
                  "ghost": dict(color=COLORS["line"], opacity=0.16),
@@ -874,10 +905,15 @@ class _View(_Widget):
             if kind in (E.MouseMove, E.MouseButtonPress, E.MouseButtonRelease):
                 ratio, at = self.plotter.devicePixelRatioF(), event.position()
                 self._mouse(kind, event, (at.x() * ratio, (self.plotter.height() - 1 - at.y()) * ratio))
+            elif kind == E.Leave:
+                self._left()
         return super().eventFilter(obj, event)
 
     def _mouse(self, kind, event, at):
         """A mouse event over the picture, with its place in pixels from the lower left corner."""
+
+    def _left(self):
+        """The pointer has left the picture."""
 
     def look(self, view=None):
         """Turn to a named view: iso, +x, -x, +y, -y, +z or -z."""
@@ -942,6 +978,11 @@ class ShapeView(_View):
             hit = self.scene.name_at(*at) if self.scene.parts and still else None
             if hit:
                 self.picked.emit(*hit)
+
+    def _left(self):
+        self._hover.stop()
+        if self.scene.parts and not self.busy():
+            self._say(self.scene.parts["summary"])
 
     def _scene(self):
         return ShapeScene(self.plotter)

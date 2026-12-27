@@ -425,3 +425,26 @@ def test_field_view_flat(app, sink):
         assert view.scene._data["lines"].n_cells > 0 and drawn(view.frame())
     finally:
         view.close()
+
+
+def test_a_solid_is_shaded(pv, pin):
+    """Clearing a picture takes PyVista's lights out. Without them every face has the same colour."""
+    p = pv.Plotter(off_screen=True, window_size=(500, 400))
+    scene = view3d.ShapeScene(p)
+    for _ in range(2):
+        scene.build(view3d.shape_parts(pin))
+    assert len(p.renderer.lights) == 5
+    body = np.asarray(scene.frame(), float).mean(axis=2)
+    assert len(np.unique(body[100:300, 150:350].round(-1))) > 4
+    p.close()
+
+
+def test_names_in_a_flat_shape_keep_apart(pv):
+    parts = view3d.shape_parts(Model(example("heat_sink")))
+    points = [(n, np.asarray(p)) for kind in ("boundary", "domain") for n, p in parts["labels"][kind].items()]
+    assert {"chip", "chip_bottom", "interface", "sink"} <= {n for n, _ in points}
+    size = np.ptp(np.asarray(parts["faces"].points), axis=0).max()
+    for i, (a, p) in enumerate(points):
+        for b, q in points[i + 1:]:
+            left = a if p[0] <= q[0] else b
+            assert abs(p[0] - q[0]) >= 0.02 * size * len(left) or abs(p[1] - q[1]) >= 0.0599 * size, (a, b)

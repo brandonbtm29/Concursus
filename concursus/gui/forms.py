@@ -966,6 +966,55 @@ class Page(QtWidgets.QWidget):
             self.general.setVisible(bool(messages))
 
 
+def settings(document):
+    """Every setting the forms of this model show, as {text: (path of the tree node, key)}, for a search by name.
+    The text is where the setting stands, its label and the name it has in the file."""
+    s, out = schema(), {}
+
+    def params(node):
+        entry = document.get(node.path) if node.path else document.spec
+        entry = entry if isinstance(entry, dict) else {}
+        if node.kind == "model":
+            return s.TOP
+        if node.kind == "parameters":
+            return [Param(as_text(k), as_text(k), "") for k in entry]
+        if node.kind == "geometry":
+            return s.geometry_params(entry["template"]) if "template" in entry else \
+                [Param(as_text(k), as_text(k), "") for k in entry.get("params") or {}]
+        if node.kind == "material":
+            return s.MATERIAL
+        if node.kind == "physics":
+            return [p for p in s.physics_params(entry.get("type")) if p.name not in ("type", "boundaries", "per_domain", "initial")]
+        if node.kind == "boundary":
+            of = as_text(document.get(node.path[:2] + ("type",)))
+            return next((b.params for b in s.bc_types(of) if b.name == entry.get("type")), [])
+        if node.kind == "mesh":
+            return [p for p in s.MESH if p.name != "refine"]
+        if node.kind in ("study", "step") and "steps" not in entry:
+            return s.study_params(entry.get("type", "stationary"))
+        if node.kind == "output":
+            return s.output_params(entry.get("kind", "average"))
+        if node.kind == "plot":
+            return s.plot_params(entry.get("kind", "auto"))
+        return [p for p in s.SWEEP if p.name != "parameters"] if node.kind == "sweep" else []
+
+    todo = [(document.nodes(), "")]
+    while todo:
+        node, lead = todo.pop()
+        here = f"{lead}{node.label}" if node.path else ""
+        if here:
+            out[here] = (node.path, None)
+        try:
+            found = list(params(node))
+        except Exception:                                       # noqa: BLE001  (odd text in the file)
+            found = []
+        for p in found:
+            text = p.label if not p.label or p.label == p.name else f"{p.label} ({p.name})"
+            out[f"{here or 'Model'} > {text or p.name}"] = (node.path, p.name)
+        todo += [(c, f"{here} > " if here else "") for c in node.children]
+    return out
+
+
 class FormPanel(QtWidgets.QScrollArea):
     """The settings form in the middle column. It shows the node selected in the tree, refreshes when the file
     changes and writes every finished edit into the file text as one Undo step."""
@@ -993,6 +1042,26 @@ class FormPanel(QtWidgets.QScrollArea):
         """Build the form of the node at ``path``."""
         self._path = tuple(path or ())
         self._rebuild(keep_place=False)
+
+    def focus_setting(self, key):
+        """Put the cursor into the field of one setting and bring it into view. False when the form has no such field."""
+        if self.page is None or not key:
+            return False
+        for table in self.page.findChildren(NameTable):         # named values stand in rows, not in fields
+            if key in table.names():
+                table.table.setCurrentCell(table.names().index(key), 1)
+                table.table.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                return True
+        path = self.document.selection
+        name = f"material:{path[-1]}" if key == "base" and path else f"field:{key}"
+        field = self.page.findChild(QtWidgets.QWidget, name)
+        if field is None:
+            return False
+        inner = field if field.focusPolicy() != Qt.FocusPolicy.NoFocus else \
+            next((w for w in field.findChildren(QtWidgets.QWidget) if w.focusPolicy() != Qt.FocusPolicy.NoFocus), field)
+        inner.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        QtCore.QTimer.singleShot(0, field, lambda: self.ensureWidgetVisible(field, 0, 60))
+        return True
 
     def _on_changed(self):
         if self._quiet or self.page is None:

@@ -16,9 +16,9 @@ file in the window today and with a text editor tomorrow, and your comments stay
 | File | Open, Save, Save as, Undo, Redo, Add the app icon, Update Concursus |
 | New from an example... | opens a copy of an example, with its comments |
 | Model, Results | the two workspaces, Ctrl+1 and Ctrl+2 |
-| Find a setting | jumps to any setting by name, Ctrl+K |
+| Find a setting | jumps to any setting, parameter or part by a piece of its name, Ctrl+K |
 | Check | lists everything that needs fixing, Ctrl+E |
-| Refine mesh | solves on finer meshes and shows how far the outputs move |
+| Refine mesh | solves on finer meshes and shows in the Log tab how far the outputs move. Nothing is kept as a run |
 | Sweep | runs a sweep saved in the file, or makes a new one |
 | Stop | ends the run and keeps what was computed so far, Ctrl+. |
 | Run | saves the file, solves, and keeps the result, Ctrl+R |
@@ -37,6 +37,7 @@ step of Undo.
 
 **The shape** on the right turns with the mouse in 3D models. Tick Names to see what the boundaries are called and Mesh to
 see the elements. The selected boundary is orange. Clicking a face takes you to the setting that uses it.
+Clicking a domain takes you to a physics module that names it, or else to its material or to the physics that holds everywhere.
 
 ![A 3D model, with the heated face selected](images/window-3d.png)
 
@@ -52,7 +53,7 @@ makes the same change from a terminal.
 ![The Results workspace with two views of a flow](images/window-results.png)
 
 Every run started in the window is kept in a folder beside the model file, `fin.runs` for `fin.yaml`. They are listed under
-**Runs** with what was changed. Tick Compare on a second run to see the two side by side. Right-click a run to rename or
+**Runs** with what was changed: the values given with the run, and the settings that differ from the run before it. Tick Compare on a second run to see the two side by side. Right-click a run to rename or
 delete it. Deleting removes its folder for good.
 
 **Views** are the pictures. Add a view offers a heat map, a slice or surface of a 3D model, a line graph along a cut, a value at

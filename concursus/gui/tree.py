@@ -402,6 +402,9 @@ class ProblemsPanel(QtWidgets.QWidget):
             it.setToolTip(0, p.message)
             it.setToolTip(1, dotted(p.path))
             it.setData(0, ROLE, tuple(p.path))
+        nothing = getattr(self.document, "empty", lambda: False)()
+        self.empty.setText("The model is empty. Start from an example, or press Add under the tree." if nothing
+                           else "No problems found.")
         self.empty.setVisible(not self.count())
         self.list.setVisible(bool(self.count()))
         self.counts_changed.emit(*self.counts())
