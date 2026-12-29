@@ -32,8 +32,19 @@ part left at its defaults. Red and orange dots have a problem or a warning. Righ
 parameter, a material, a physics module, a boundary condition, a study step, an output, a view or a sweep.
 
 **The form** in the middle shows the settings of whatever is selected in the tree. Every field takes a number, a formula or
-a parameter name, and the unit beside it is the one a plain number is read in. A change goes into the file at once and is one
-step of Undo.
+a parameter name. A change goes into the file at once and is one step of Undo.
+
+**Units** stand beside the number. A new field starts in SI units. There are two ways to use another one:
+
+- Click the unit and pick one from the list. The number stays as it is, so 25 m becomes 25 mm. To change the unit and keep the
+  size, take the unit under "Convert, same size", which turns 0.025 m into 25 mm. The list shows the number you will get.
+- Type it after the number: `25 mm`, `80 °C` or `5 W/cm^2`. This also works for units that are not in the list.
+
+![A field with the list of its units open](images/window-units.png)
+
+The unit is written into the model file with the number, as in `25[mm]`. A plain number in the file is in SI units. A unit that does
+not fit, such as `25 kg` for a length, is marked in red under the field and the model does not run. See
+[which units fit](expressions.md#a-unit-has-to-fit). A formula is worked out in SI units, so the unit beside it is grey. Write units inside the formula, as in `2*W + 3[mm]`.
 
 **The shape** on the right turns with the mouse in 3D models. Tick Names to see what the boundaries are called and Mesh to
 see the elements. The selected boundary is orange. Clicking a face takes you to the setting that uses it.

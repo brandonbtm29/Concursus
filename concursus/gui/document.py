@@ -279,15 +279,16 @@ class Document(QtCore.QObject):
         spec = self._good
         if self._names is None or self._names[0] is not spec:
             params = spec.get("parameters")
-            names, solved = [str(k) for k in params] if isinstance(params, dict) else [], []
+            names, solved, fields = [str(k) for k in params] if isinstance(params, dict) else [], [], {}
             try:
                 from ..model import Model
-                m = Model(spec)
+                m = Model(spec, check_units=False)
+                fields = {f.name: f.unit for f in m.fields.values()}
                 solved = list(m.derived_names())
                 names += [*m.geometry.params, *solved]
             except Exception:                                   # noqa: BLE001
                 names += self._geometry()[4]
-            self._names = (spec, list(dict.fromkeys(names)), solved)
+            self._names = (spec, list(dict.fromkeys(names)), solved, fields)
         return self._names
 
     def names(self):
@@ -298,6 +299,10 @@ class Document(QtCore.QObject):
         """Solved fields first, then derived quantities: what an output or a view can show. [] while the model
         cannot be built."""
         return list(self._known()[2])
+
+    def field_unit(self, name):
+        """The SI unit of a solved field, '' where it has none or is not known."""
+        return self._known()[3].get(name) or ""
 
     # ---- the tree
     def nodes(self):

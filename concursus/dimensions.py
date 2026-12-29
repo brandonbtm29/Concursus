@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 
 from . import units
 from .expr import CONSTANTS, ExprError, evaluate, numeric, parse
-from .units import PURE, is_pure, power, same, times
+from .units import PURE, by_mass, is_pure, power, same, times
 
 KELVIN = units.read("K")[1]
 LENGTH = units.read("m")[1]
@@ -153,7 +153,7 @@ class Reader:
             return replace(m, zero=None, text="", name_it="") if m.unit and not m.name and not m.loose else UNKNOWN
         if same(a.dim, b.dim):
             return _join(a, b, a.dim)
-        if _by_mass(a.dim) != _by_mass(b.dim):              # an amount may be counted in kg: that is looked at per model
+        if by_mass(a.dim) != by_mass(b.dim):              # an amount may be counted in kg: that is looked at per model
             self.fault(a, b, f"This {does.format(a=_called(a), b=_called(b))}.")
         return UNKNOWN
 
@@ -230,12 +230,6 @@ class Reader:
         return Measure(times(m.dim, dim), True, m.name, m.loose)
 
 
-def _by_mass(dim):
-    """A dimension with amounts counted in kilograms in place of moles."""
-    mol = dim[5]
-    return (dim[0], units._round(dim[1] + mol), *dim[2:5], 0.0, 0.0)
-
-
 def _called(m):
     """'a mass (25[kg])' or 'a mass (kg)'."""
     what, si, _ = units.measure(m.dim, _unit_of(m))
@@ -258,7 +252,7 @@ def compare(m, unit, difference=False, label="this setting"):
     if not same(m.dim, want):
         if is_pure(m.dim) and not m.text:
             return None                                     # a pure number is as good as a plain one
-        if want[5] and not m.dim[5] and _by_mass(want) == _by_mass(m.dim):
+        if want[5] and not m.dim[5] and by_mass(want) == by_mass(m.dim):
             return "mass", (f"{m.called or 'This'} counts mass, and the setting is in {units.shown(unit)}. That is right only when "
                             "every amount in the model is in kg, plain numbers included. Results are then in kg too, whatever "
                             "their unit says. To work in mol, divide by the molar mass, as in 5[mg/L]/0.18[kg/mol].")

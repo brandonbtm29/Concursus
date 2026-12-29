@@ -9,16 +9,17 @@ from __future__ import annotations
 import math
 import re
 from contextlib import contextmanager
+from dataclasses import replace
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .. import yamlio
+from .. import units, yamlio
 from ..expr import CONSTANTS, ExprError, numeric
 from ..geometry import TEMPLATES
 from ..materials import LIBRARY
 from ..physics import PHYSICS
 from ..physics.base import Param
-from . import style
+from . import entry, style
 
 Qt = QtCore.Qt
 MISSING = object()
@@ -34,6 +35,13 @@ MATERIAL_PROPS = [
     Param("nu", "Poisson's ratio", ""), Param("alpha", "Thermal expansion", "", "1/K"),
     Param("beta", "Expansion of a fluid", "", "1/K", "by volume, for buoyancy"),
 ]
+
+PARAMETER_UNITS = [     # what a parameter may measure: its name in the list of units, and the SI unit
+    ("Length", "m"), ("Area", "m^2"), ("Volume", "m^3"), ("Time", "s"), ("Mass", "kg"), ("Temperature", "K"), ("Speed", "m/s"),
+    ("Flow rate", "m^3/s"), ("Pressure or stress", "Pa"), ("Force", "N"), ("Density", "kg/m^3"), ("Viscosity", "Pa*s"),
+    ("Diffusivity", "m^2/s"), ("Concentration", "mol/m^3"), ("Rate", "1/s"), ("Power", "W"), ("Heat flux", "W/m^2"),
+    ("Heat source", "W/m^3"), ("Heat transfer coefficient", "W/(m^2*K)"), ("Thermal conductivity", "W/(m*K)"),
+    ("Heat capacity", "J/(kg*K)"), ("Voltage", "V"), ("Current", "A"), ("Frequency", "Hz"), ("Angle", "rad")]
 
 SECTIONS = {    # kind: (title, what the section is for, the line shown while it is missing, the smallest valid entry)
     "parameters": ("Parameters", "Your own named numbers. Use them in any expression.",
@@ -175,7 +183,7 @@ def let_shrink(widget, above=150, floor=48):
     their text, so that a wide font cuts a text short instead of pushing the form out of its column."""
     kinds = (QtWidgets.QAbstractButton, QtWidgets.QLabel)
     for w in widget.findChildren(QtWidgets.QWidget):
-        unit = w.property("role") == "unit"                     # a unit gives way first, it is the least needed
+        unit = w.property("role") == "unit" and isinstance(w, QtWidgets.QLabel)    # it gives way first, it is the least needed
         if isinstance(w, kinds) and w.minimumWidth() == 0 and w.minimumSizeHint().width() > (40 if unit else above):
             w.setMinimumWidth(24 if unit else floor)
             if not w.toolTip() and getattr(w, "text", None):
@@ -254,6 +262,86 @@ class ExprEdit(QtWidgets.QLineEdit):
 
     def lines(self):
         return [self]
+
+
+class UnitButton(QtWidgets.QToolButton):
+    """The unit beside a field, with a list of the common units for what the field measures. Each unit is offered with the
+    number as it is, and under Convert with the number that keeps the size. ``picked(unit, convert)`` reports the choice."""
+    picked = QtCore.Signal(str, bool)
+    NONE = "none"                                               # shown for a parameter without a unit
+
+    def __init__(self, si, parent=None):
+        super().__init__(parent)
+        self.si, self.unit, self.numbers, self.free = si, "", [], False
+        self.owner = self.typing = None                         # the line being typed in, and the texts that stand there
+        set_role(self, "unit")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # Tab goes from number to number, a unit can also be typed
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.clicked.connect(self.open)
+        self.show_unit("")
+
+    def show_unit(self, unit, numbers=(), able=True, tip=""):
+        """``numbers`` stand in the field now. ``able`` off is for a formula, whose units are written inside it."""
+        self.unit, self.numbers = unit, list(numbers)
+        shown = units.pretty(unit or self.si) or (self.NONE if able else "")
+        self.setText(f"{shown} \u25be" if able else shown)
+        self.setEnabled(able)
+        self.setToolTip(tip or ("Click for other units, or type one after the number, as in 5 "
+                                + units.pretty(units.offered(self.si)[1] if len(units.offered(self.si)) > 1 else "mm") + "."
+                                if able else "A formula is worked out in SI units. Write units inside it, as in 2[mm]*n."))
+
+    def _add(self, menu, unit, numbers, convert):
+        text = units.pretty(unit) if unit else self.NONE
+        a = menu.addAction(f"{', '.join(n for n in numbers if n)} {text}" if any(numbers) else text)
+        plain = "" if unit == self._first() and not self.free else unit
+        a.setData((plain, convert))
+        a.setCheckable(not convert)
+        a.setChecked(not convert and plain == ("" if self.unit == self._first() and not self.free else self.unit))
+        a.triggered.connect(lambda _=False: self.picked.emit(plain, convert))
+
+    def _first(self):
+        return next(iter(units.offered(self.si)), "")
+
+    def choices(self):
+        """The list for the unit and the numbers that stand in the field now, also those still being typed."""
+        texts = self.typing() if self.typing else None
+        got = entry.shared([entry.typed(t, None if self.free else self.si, self.unit) for t in texts],
+                           None if self.free else self.si) if texts else None
+        if got:
+            self.numbers, self.unit = got[0], self.unit if not any(got[0]) else got[1]
+        menu = QtWidgets.QMenu(self.owner() if self.owner else self)
+        menu.setToolTipsVisible(True)
+        si = self.si
+        if self.free:
+            self._add(menu, "", self.numbers, False)
+            si = units.measure(units.dimension(self.unit))[1] if self.unit and units.dimension(self.unit) else ""
+        listed = units.offered(si, self.unit)
+        for u in listed:
+            self._add(menu, u, self.numbers, False)
+        now = self.unit or si
+        others = [u for u in listed if units.tidy(u) != units.tidy(now) and entry.convertible(now, u)]
+        if any(self.numbers) and others:
+            menu.addSeparator()
+            sub = menu.addMenu("Convert, same size")
+            for u in others:
+                try:
+                    self._add(sub, u, entry.change(self.numbers, now, u, True), True)
+                except (ExprError, ArithmeticError, ValueError):
+                    pass
+        if self.free:
+            menu.addSeparator()
+            for what, unit in PARAMETER_UNITS:
+                sub = menu.addMenu(what)
+                for u in units.offered(unit):
+                    self._add(sub, u, self.numbers, False)
+        return menu
+
+    def open(self):
+        menu = self.choices()
+        menu.aboutToHide.connect(lambda: QtCore.QTimer.singleShot(0, menu, menu.deleteLater))
+        menu.popup(self.mapToGlobal(QtCore.QPoint(0, self.height())))
+        return menu
 
 
 class Combo(QtWidgets.QComboBox):
@@ -428,17 +516,20 @@ class NameTable(QtWidgets.QWidget):
     cell_edited = QtCore.Signal(str, int, str)                  # name, column, new text
     renamed = QtCore.Signal(str, str)                           # old name ('' for a new row), new name
     removed = QtCore.Signal(str)
+    unit_picked = QtCore.Signal(str, str, bool)                 # name, unit, whether the number is converted
 
     def __init__(self, headers, parent=None, read_only=(), add_text="Add a row", remove_text="Remove", widths=None):
+        """A column with the heading Unit holds the unit of the value before it, as a button with a list."""
         super().__init__(parent)
-        self.read_only, self._keys, self._filling = set(read_only), [], False
+        self.unit_col = list(headers).index("Unit") if "Unit" in headers else None
+        self.read_only, self._keys, self._filling = {*read_only, self.unit_col} - {None}, [], False
+        widths = {**({self.unit_col: 74} if self.unit_col else {}), **(widths or {})}
         box = QtWidgets.QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(4)
         t = self.table = QtWidgets.QTableWidget(0, len(headers))
         t.setHorizontalHeaderLabels(list(headers))
         t.verticalHeader().hide()
-        t.verticalHeader().setDefaultSectionSize(t.fontMetrics().lineSpacing() + 10)
         t.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         t.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
@@ -448,7 +539,7 @@ class NameTable(QtWidgets.QWidget):
         head.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Interactive)
         head.setHighlightSections(False)
         head.setMinimumSectionSize(36)
-        for col, width in {0: 96, **(widths or {})}.items():
+        for col, width in {0: 96, **widths}.items():
             head.setSectionResizeMode(col, QtWidgets.QHeaderView.ResizeMode.Interactive)
             t.setColumnWidth(col, width)
         t.itemChanged.connect(self._changed)
@@ -471,6 +562,12 @@ class NameTable(QtWidgets.QWidget):
         box.addWidget(self.problem)
         self._fit()
 
+    def event(self, e):
+        if e.type() in (QtCore.QEvent.Type.Show, QtCore.QEvent.Type.StyleChange, QtCore.QEvent.Type.FontChange) \
+                and hasattr(self, "problem"):
+            self._fit()
+        return super().event(e)
+
     def names(self):
         return [k for k in self._keys if k]
 
@@ -483,9 +580,16 @@ class NameTable(QtWidgets.QWidget):
         return it
 
     def _fit(self):
-        t = self.table
-        head = max(t.horizontalHeader().sizeHint().height(), 22)
-        t.setFixedHeight(head + sum(t.rowHeight(r) for r in range(t.rowCount())) + 2 * t.frameWidth() + 2)
+        """Make the table as high as its rows. The fonts and the header's padding come from the style sheet, which
+        reaches the table only when it is shown, so this runs again then."""
+        t, heads = self.table, self.table.horizontalHeader()
+        t.ensurePolished()
+        heads.ensurePolished()
+        line = max(t.fontMetrics().lineSpacing(), QtGui.QFontMetrics(style.mono_font()).lineSpacing())
+        t.verticalHeader().setDefaultSectionSize(line + 10)
+        frame = t.contentsMargins()
+        t.setFixedHeight(max(heads.sizeHint().height(), heads.minimumHeight(), 22) + t.rowCount() * (line + 10)
+                         + max(frame.top() + frame.bottom(), 2 * t.frameWidth()) + 2)
         t.setVisible(t.rowCount() > 0)                          # an empty table is only its add button
         if self.remove_button is not None:
             self.remove_button.setVisible(t.rowCount() > 0)
@@ -518,6 +622,54 @@ class NameTable(QtWidgets.QWidget):
                     t.item(r, c).setToolTip((tips or {}).get((key, c)) or (rows[r][c] if c < len(rows[r]) else ""))
         finally:
             self._filling = False
+
+    def set_units(self, shown):
+        """Fill the unit column from {name: (SI unit or None for any, unit, numbers, able)}."""
+        for r, key in enumerate(self._keys):
+            if key not in shown:
+                self.table.removeCellWidget(r, self.unit_col)
+                continue
+            si, unit, numbers, able = shown[key]
+            b = self.table.cellWidget(r, self.unit_col)
+            if not isinstance(b, UnitButton) or b.objectName() != f"unit:{key}":
+                b = UnitButton(si or "")
+                b.setObjectName(f"unit:{key}")
+                b.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
+                b.setProperty("place", "table")
+                b.owner = lambda b=b: self._editor() or b
+                b.typing = lambda key=key: self._typing(key)
+                b.picked.connect(lambda to, convert, key=key: self._pick(key, to, convert))
+                self.table.setCellWidget(r, self.unit_col, b)
+            b.si, b.free = si or "", si is None
+            b.show_unit(unit, numbers, able)
+
+    def _editor(self):
+        """The line that is open for typing in the table, or None."""
+        return next(iter(self.table.viewport().findChildren(QtWidgets.QLineEdit)), None)
+
+    def _typing(self, key):
+        """The value of a row that is open for typing now, as a list of one text, or None."""
+        ed, now = self._editor(), self.table.currentIndex()
+        open_ = ed is not None and 0 <= now.row() < len(self._keys) and self._keys[now.row()] == key
+        return [ed.text().strip()] if open_ and now.column() == self.unit_col - 1 else None
+
+    def _pick(self, key, unit, convert):
+        """A value that is still being typed takes the unit picked beside it, and is not written without one first."""
+        ed = self._editor()
+        if self._typing(key) is not None:
+            self._filling = True
+            self.table.commitData(ed)
+            self.table.closeEditor(ed, QtWidgets.QAbstractItemDelegate.EndEditHint.NoHint)
+            self._filling = False
+        self.unit_picked.emit(key, unit, convert)
+
+    def unit(self, key):
+        """The unit that stands beside the value of a row, '' for a plain number."""
+        b = self.table.cellWidget(self._keys.index(key), self.unit_col)
+        return b.unit if isinstance(b, UnitButton) else ""
+
+    def text(self, key, col):
+        return self.table.item(self._keys.index(key), col).text().strip()
 
     def set_marks(self, marks):
         """Put a status mark in front of the named rows and clear the others."""
@@ -578,31 +730,58 @@ class NameTable(QtWidgets.QWidget):
 class SpeciesEdit(QtWidgets.QWidget):
     """The species of a transport module: a name with its diffusivity, production rate and charge number."""
     committed = QtCore.Signal(object)
-    KEYS = ("D", "R", "z")
+    KEYS = {1: "D", 3: "R", 4: "z"}                             # by column; the unit of D stands in column 2
+    SI = {"D": "m2/s", "R": "mol/(m3 s)", "z": "1"}
+    TIPS = {1: "Diffusivity", 3: "Production rate in mol/(m\u00b3\u00b7s), often a formula such as -k*c",
+            4: "Charge number, for species that move in an electric field"}
 
     def __init__(self, parent=None):
         super().__init__(parent)
         box = QtWidgets.QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        self.table = NameTable(("Species", "D", "R", "z"), add_text="Add a species", widths={0: 70, 1: 76, 3: 40})
+        self.table = NameTable(("Species", "D", "Unit", "R", "z"), add_text="Add a species", widths={0: 64, 1: 66, 4: 32})
+        for col, tip in self.TIPS.items():
+            self.table.table.horizontalHeaderItem(col).setToolTip(tip)
         box.addWidget(self.table)
         self.value = {}
         self.table.cell_edited.connect(self._cell)
+        self.table.unit_picked.connect(self._pick)
         self.table.renamed.connect(self._rename)
         self.table.removed.connect(lambda name: self.committed.emit({k: v for k, v in self.value.items() if k != name}))
 
     def put(self, value):
         value = value if isinstance(value, dict) else {}
         self.value = {str(k): (dict(v) if isinstance(v, dict) else {"D": v}) for k, v in value.items()}
-        self.table.set_rows([(k, *(v.get(key, "") for key in self.KEYS)) for k, v in self.value.items()])
+        rows, shown = [], {}
+        for k, v in self.value.items():
+            d = as_text(v.get("D"))
+            got = entry.shared([d], self.SI["D"])
+            rows.append((k, got[0][0] if got else d, "", v.get("R", ""), v.get("z", "")))
+            shown[k] = (self.SI["D"], got[1], got[0], True) if got else (self.SI["D"], "", [], bool(entry.split(d)))
+        self.table.set_rows(rows)
+        self.table.set_units(shown)
 
     def _cell(self, name, col, text):
+        key = self.KEYS[col]
+        self._set(name, key, entry.typed(text, self.SI[key], self.table.unit(name) if key == "D" else ""))
+
+    def _pick(self, name, to, convert):
+        try:
+            new = entry.repick([self.table.text(name, 1)], self.SI["D"], self.table.unit(name), to, convert)
+        except (ExprError, ArithmeticError, ValueError):
+            new = None
+        if new is None:
+            return self.put(self.value)
+        self._set(name, "D", new[0])
+
+    def _set(self, name, key, text):
         new = {k: dict(v) for k, v in self.value.items()}
         if text:
-            new[name][self.KEYS[col - 1]] = text
+            new[name][key] = text
         else:
-            new[name].pop(self.KEYS[col - 1], None)
+            new[name].pop(key, None)
         self.committed.emit(new)
+        self.put(self.value)                                    # typed another way, but the same value in the file
 
     def _rename(self, old, name):
         if not is_name(name) or name in self.value or name in TAKEN:
@@ -639,7 +818,7 @@ class TableEdit(QtWidgets.QWidget):
                 return yamlio.load(text)
             except Exception:                                   # noqa: BLE001
                 return text
-        return text if split_list(text) is None else split_items(text)
+        return entry.typed(text) if split_list(text) is None else split_items(text)
 
     def put(self, value):
         self.value = dict(value) if isinstance(value, dict) else {}
@@ -675,7 +854,7 @@ class ParamForm(QtWidgets.QWidget):
         self._values = dict(values or {})
         self._names, self._domains, self._boundaries = list(names or []), list(domains or []), list(boundaries or [])
         self._dim, self._options = dim, dict(options or {})
-        self._editors, self._hints, self._problems, self._local = {}, {}, {}, set()
+        self._editors, self._hints, self._problems, self._local, self._units = {}, {}, {}, set(), {}
         grid = QtWidgets.QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(8)
@@ -709,10 +888,13 @@ class ParamForm(QtWidgets.QWidget):
         else:
             grid.addWidget(self._label(p, tip), r, 0,
                            Qt.AlignmentFlag.AlignTop if p.kind == "names" else Qt.AlignmentFlag.AlignVCenter)
-            if unit and len(unit) <= 9:
+            if unit and p.kind in ("expr", "vector") and units.offered(unit):
                 grid.addWidget(ed, r, 1)
-                u = label(unit, "unit", wrap=False)
-                u.setToolTip(tip)
+                u = self._units[p.name] = UnitButton(unit)
+                u.setObjectName(f"unit:{p.name}")
+                u.owner = lambda ed=ed, u=u: next((w for w in ed.lines() if w.hasFocus()), u)
+                u.typing = lambda key=p.name: self._texts(key)
+                u.picked.connect(lambda to, convert, key=p.name: self._pick(key, to, convert))
                 grid.addWidget(u, r, 2)
             else:
                 grid.addWidget(ed, r, 1, 1, 2)
@@ -812,7 +994,9 @@ class ParamForm(QtWidgets.QWidget):
             if not ed.isEnabled():
                 ed.setEnabled(True)
                 ed.setToolTip(p.help or "")
-            if p.kind == "flag":
+            if key in self._units:
+                self._show(key)
+            elif p.kind == "flag":
                 ed.put(p.default if v is None else v)
             elif p.kind in ("choice", "name"):
                 ed.put(p.default if v in (None, "") else v)
@@ -820,6 +1004,64 @@ class ParamForm(QtWidgets.QWidget):
                 ed.put(v)
             else:
                 ed.put(as_text(v))
+
+    def _show(self, key):
+        """Show a value with a unit: the number in the field and the unit beside it. Anything that is not one number, or
+        several in one unit, is shown as it stands in the file."""
+        p, v, ed, u = self.params[key], self._values.get(key), self._editors[key], self._units[key]
+        texts = [as_text(x) for x in v] if isinstance(v, (list, tuple)) and p.kind == "vector" else [as_text(v)]
+        got = entry.shared(texts, p.unit)
+        if not any(texts):                                      # a unit picked for a blank field waits for its number
+            unit = u.unit if u.isEnabled() else ""
+            self._defaults(p, unit)
+            u.show_unit(unit)
+        elif got:
+            texts = got[0]
+            u.show_unit(got[1], texts)
+        elif any(entry.split(t) is None for t in texts if t):
+            u.show_unit("", able=False)
+        else:                                                   # 25[kg] for a length, or 1[mm] beside 2[cm]
+            u.show_unit("", tip="These have different units, so each is shown with its own. Pick one for all of them."
+                        if len(texts) > 1 else f"This unit does not fit. Pick one for {p.label[:1].lower() + p.label[1:]}.")
+        ed.put(texts if p.kind == "vector" else texts[0])
+
+    def _defaults(self, p, unit):
+        """The value a blank field stands for, in grey and in the unit beside the field."""
+        lines = self._editors[p.name].lines()
+        holds = [as_text(d) for d in (p.default if isinstance(p.default, (list, tuple)) else [p.default])]
+        got = entry.shared(holds, p.unit)
+        if got and any(got[0]):
+            try:
+                holds = entry.change(got[0], got[1] or p.unit, unit or p.unit, (got[1] or "") != unit)
+            except (ExprError, ArithmeticError, ValueError):
+                pass
+        for f, d in zip(lines, holds):
+            if d:
+                f.setPlaceholderText(d)
+
+    def _pick(self, key, to, convert):
+        """A unit was chosen from the list beside a field: write the number that stands there now in that unit."""
+        p, ed, u, texts = self.params[key], self._editors[key], self._units[key], self._texts(key)
+        if not any(texts):
+            u.show_unit(to)
+            return self._defaults(p, to)
+        try:
+            new = entry.repick(texts, p.unit, u.unit, to, convert)
+        except (ExprError, ArithmeticError, ValueError):
+            return
+        if new is not None:                                     # else a formula was typed just now
+            texts = new
+            for f in ed.lines():
+                f.setModified(False)
+            u.show_unit(to)
+        self._commit(key, texts if p.kind == "vector" else texts[0])
+
+    def _texts(self, key):
+        """What stands in the field of a setting with a unit, a text for each number."""
+        p, ed = self.params[key], self._editors[key]
+        if p.kind == "vector" and ed.listed:
+            return [as_text(t) for t in split_items(ed.fields[0].text())]
+        return [f.text().strip() for f in ed.lines()]
 
     def _canon(self, p, v):
         """A value in a form that compares equal however it was written."""
@@ -837,8 +1079,8 @@ class ParamForm(QtWidgets.QWidget):
             texts = [as_text(x).strip() for x in v]
             while p.kind == "vector" and texts and not texts[-1]:
                 texts.pop()
-            return texts or None
-        return as_text(v).strip() or None
+            return entry.neat(texts) or None
+        return entry.neat([as_text(v)])[0] or None
 
     def _parse(self, p, raw):
         """What a finished edit means: the value to write, or None for a cleared field."""
@@ -846,7 +1088,11 @@ class ParamForm(QtWidgets.QWidget):
             return bool(raw)
         if p.kind in ("species", "table"):
             return raw or None
+        now = self._units[p.name].unit if p.name in self._units else ""
         if p.kind == "vector" and self._editors[p.name].listed:
+            if p.name in self._units:                           # a list may hold plain numbers, which stay numbers
+                raw = entry.neat([entry.typed(as_text(t), p.unit, now) for t in raw])
+                raw = split_items(", ".join(raw))
             return list(raw) or None
         if p.kind in ("vector", "names"):
             texts = [as_text(t).strip() for t in raw]
@@ -855,7 +1101,7 @@ class ParamForm(QtWidgets.QWidget):
             if p.kind == "vector" and not any(texts[1:]) and not isinstance(p.default, (list, tuple)) \
                     and texts[0].lower() in WORDS:
                 return texts[0].lower()
-            return texts
+            return entry.neat([entry.typed(t, p.unit, now) for t in texts]) if p.kind == "vector" else texts
         text = as_text(raw).strip()
         if not text:
             return None
@@ -867,7 +1113,7 @@ class ParamForm(QtWidgets.QWidget):
                     raise ExprError("Type a whole number.") from None
         if p.kind == "expr" and split_list(text) is not None:
             return split_list(text)
-        return text
+        return entry.typed(text, p.unit or None, now) if p.kind == "expr" else text
 
     def _commit(self, key, raw):
         p = self.params[key]
@@ -879,13 +1125,14 @@ class ParamForm(QtWidgets.QWidget):
         if key in self._local:
             self._local.discard(key)
             self.set_problem(key, None)
-        if self._canon(p, new) == self._canon(p, self._values.get(key)):
-            return
-        if new is None:
-            self._values.pop(key, None)
-        else:
-            self._values[key] = new
-        self.edited.emit(key, new)
+        if self._canon(p, new) != self._canon(p, self._values.get(key)):
+            if new is None:
+                self._values.pop(key, None)
+            else:
+                self._values[key] = new
+            self.edited.emit(key, new)
+        if key in self._units:
+            self._show(key)
 
     # ---- problems
     def set_problem(self, key, message):
@@ -1435,7 +1682,9 @@ class FormPanel(QtWidgets.QScrollArea):
     def _build_model(self, page, path, title):
         head = page.heading(as_text(self._get(("name",))) or "Untitled model")
         self._refreshers.append(lambda: head.setText(as_text(self._get(("name",))) or "Untitled model"))
-        top = schema().TOP
+        self._parts.append(lambda: self._dim() == 1)
+        top = [replace(p, label="Cross-section area", unit="m2", help="area of the 1D model across its line")
+               if p.name == "thickness" and self._dim() == 1 else p for p in schema().TOP]
         self._form(page, top, (), "top", values=lambda: self.document.spec or {})
         keys = {p.name for p in top}
         self._own = lambda where: not where or (len(where) == 1 and where[0] in keys)
@@ -1445,18 +1694,19 @@ class FormPanel(QtWidgets.QScrollArea):
         if self._off(page, path, "parameters"):
             return
         page.hint(SECTIONS["parameters"][1])
-        table = page.add(NameTable(("Name", "Value", "Is"), read_only=(2,), add_text="Add a parameter", widths={2: 92}))
+        table = page.add(NameTable(("Name", "Value", "Unit", "In SI units"), read_only=(3,), add_text="Add a parameter",
+                                   widths={0: 84, 3: 96}))
         table.setObjectName("table:parameters")
 
-        def fill():
-            params, nums, rows, tips = self._get(path, {}), self._table(), [], {}
-            for k, v in (params.items() if isinstance(params, dict) else ()):
-                try:
-                    shown = f"{numeric(v, nums):.6g}"
-                except Exception as exc:                        # noqa: BLE001
-                    shown, tips[(k, 2)] = "", str(exc)
-                rows.append((k, as_text(v), shown))
-            table.set_rows(rows, tips)
+        def more(name, text):
+            """What the value comes to in SI units, with the unit as far as it is known."""
+            try:
+                from ..dimensions import Names
+                m = Names(self.document.spec or {})(name)
+                si = units.measure(m.dim)[1] if m.dim is not None and m.sure else ""
+                return (f"{numeric(text, self._table()):.6g} {units.pretty(si)}".strip(),)
+            except Exception:                                   # noqa: BLE001  (the problem is listed under the table)
+                return ("",)
 
         def rename(old, new):
             if not is_name(new) or new in TAKEN or new in table.names():
@@ -1464,19 +1714,76 @@ class FormPanel(QtWidgets.QScrollArea):
                                          "The names t, x, y, z and r are taken.")
             table.set_problem(None)
             self._rename_key((*path, old), new) if old else self._write((*path, new), "0")
-
-        def edit(name, col, text):
-            if not text:
-                return table.set_problem(f"{name} needs a value. Use Remove to take the parameter out.")
-            table.set_problem(None)
-            self._write((*path, name), text)
-
         table.renamed.connect(rename)
-        table.cell_edited.connect(edit)
         table.removed.connect(lambda name: self._write((*path, name), None))
-        self._table_target(path, table)
+        self._value_table(table, path, lambda name: None, more=more)
+        page.hint("Type a unit after the number, as in 25 mm, or pick one beside it. A number without a unit is taken in SI units.")
+
+    def _value_table(self, table, base, si_of, several=False, more=None, empty=None):
+        """Tie a table with the columns name, value and Unit to the mapping at ``base``. ``si_of(name)`` is the SI unit of a
+        value, '' for a plain number and None where any unit can stand. ``several`` is for the values of a sweep.
+        ``more(name, text)`` gives the cells after the unit, ``empty`` is written for a value that was cleared."""
+        base = tuple(base)
+
+        def parts(text):
+            return entry.swept(text) if several else ([text], lambda new: new[0])
+
+        def raw():
+            value = self._get(base, {})
+            return {as_text(k): ", ".join(as_text(x) for x in v) if several and isinstance(v, (list, tuple)) else as_text(v)
+                    for k, v in value.items()} if isinstance(value, dict) else {}
+
+        def fill():
+            rows, shown = [], {}
+            for name, text in raw().items():
+                si = si_of(name)
+                texts, build = parts(text)
+                got = entry.shared(texts, si)
+                rows.append((name, build(got[0]) if got else text, "", *(more(name, text) if more else ())))
+                shown[name] = (si, got[1], got[0], True) if got else (si, "", [], all(entry.split(t) for t in texts))
+            table.set_rows(rows)
+            table.set_units(shown)
+
+        def edit(name, _, text):
+            if not text:
+                if empty is None:
+                    table.set_problem(f"{name} needs a value. Use Remove to take it out.")
+                else:
+                    self._write((*base, name), empty)
+                return
+            table.set_problem(None)
+            texts, build = parts(text)
+            read = [entry.typed(t, si_of(name), table.unit(name)) for t in texts]
+            new = text if read == [t.strip() for t in texts] else build(read)
+            if not self._write((*base, name), new) or new == raw().get(name):
+                fill()                                          # typed in another way, but nothing changed in the file
+
+        def pick(name, to, convert):
+            texts, build = parts(table.text(name, table.unit_col - 1))
+            try:
+                new = entry.repick(texts, si_of(name), table.unit(name), to, convert)
+            except (ExprError, ArithmeticError, ValueError):
+                new = None
+            if new is None or not self._write((*base, name), build(new)):
+                fill()
+        table.cell_edited.connect(edit)
+        table.unit_picked.connect(pick)
+        self._table_target(base, table)
         self._refreshers.append(fill)
         fill()
+
+    def _unit_of(self, name):
+        """The SI unit of a dimension of the shape or of a parameter, as far as its value tells. '' when it is a plain number."""
+        geo = self._get(("geometry",), {})
+        try:
+            dims = {p.name: p.unit for p in schema().geometry_params(as_text(geo.get("template")))}
+            if name in dims:
+                return dims[name]
+            from ..dimensions import Names
+            m = Names(self.document.spec or {})(name)
+            return units.measure(m.dim)[1] if m.sure else ""
+        except Exception:                                       # noqa: BLE001  (odd text in the file)
+            return ""
 
     def _table_target(self, path, table):
         """Problems under ``path`` go under the table, with a mark on the row they belong to."""
@@ -1536,7 +1843,7 @@ class FormPanel(QtWidgets.QScrollArea):
             dims = list(schema().geometry_params(name))
         except Exception:                                       # noqa: BLE001
             dims = [Param(k, d[1].capitalize(), d[0]) for k, d in t.params.items()]
-        dims = [Param(p.name, f"{p.label}, {p.name}", p.default, p.unit, p.help, p.kind, p.choices, p.optional) for p in dims]
+        dims = [replace(p, label=f"{p.label}, {p.name}") for p in dims]
         self._form(page, dims, (*path, "params"), "dims")
         self._names_lists(page, t.domains, t.boundaries)
 
@@ -1632,7 +1939,7 @@ class FormPanel(QtWidgets.QScrollArea):
         lib = LIBRARY.get(base, {}) if isinstance(base, str) else {}
         known = {p.name for p in self._props()}
         extra = [k for k in (entry if isinstance(entry, dict) else {}) if k not in known and k != "base"]
-        props = [Param(p.name, p.label, as_text(lib.get(p.name, "")), p.unit, p.help, optional=True) for p in self._props()] \
+        props = [replace(p, default=as_text(lib.get(p.name, "")), kind="expr", choices=(), optional=True) for p in self._props()] \
             + [Param(k, as_text(k), "", optional=True) for k in extra]
         page.section("Properties")
         page.hint(("A value typed here replaces the library value shown in grey. " if lib
@@ -1732,7 +2039,7 @@ class FormPanel(QtWidgets.QScrollArea):
             ps = []
             for key in flat(d):
                 p = by_name.get(key)
-                ps.append(Param(key, p.label, p.default, p.unit, p.help, p.kind, p.choices, True) if p
+                ps.append(replace(p, optional=True) if p
                           else Param(key, key.replace(".", " "), "", optional=True))
             page.hint(f"In {d}")
             base = (*path, "per_domain", d)
@@ -1760,9 +2067,8 @@ class FormPanel(QtWidgets.QScrollArea):
         """Starting values of the solved fields, which time-dependent runs need."""
         base = (*path, "initial")
         page.section("Starting values")
-        table = page.add(NameTable(("Field", "Starts at"), add_text="Add a starting value"))
+        table = page.add(NameTable(("Field", "Starts at", "Unit"), add_text="Add a starting value"))
         table.setObjectName("table:initial")
-        fill = lambda: table.set_rows([(k, as_text(v)) for k, v in (self._get(base, {}) or {}).items()])    # noqa: E731
 
         def rename(old, new):
             if not is_name(new) or new in table.names():
@@ -1770,11 +2076,8 @@ class FormPanel(QtWidgets.QScrollArea):
             table.set_problem(None)
             self._rename_key((*base, old), new) if old else self._write((*base, new), "0")
         table.renamed.connect(rename)
-        table.cell_edited.connect(lambda name, col, text: self._write((*base, name), text or "0"))
         table.removed.connect(lambda name: self._remove_tidy((*base, name), len(path)))
-        self._table_target(base, table)
-        self._refreshers.append(fill)
-        fill()
+        self._value_table(table, base, self.document.field_unit, empty="0")
 
     def _bcs(self, kind):
         try:
@@ -1883,15 +2186,11 @@ class FormPanel(QtWidgets.QScrollArea):
         self._form(page, [p for p in schema().MESH if p.name != "refine"], path, "mesh")
         base = (*path, "refine")
         page.section("Finer mesh in a region")
-        table = page.add(NameTable(("Region", "Element size"), add_text=None))
+        table = page.add(NameTable(("Region", "Element size", "Unit"), add_text=None))
         table.setObjectName("table:refine")
-        fill = lambda: table.set_rows([(k, as_text(v)) for k, v in (self._get(base, {}) or {}).items()])    # noqa: E731
-        table.cell_edited.connect(lambda name, col, text: text and self._write((*base, name), text))
         table.removed.connect(lambda name: self._remove_tidy((*base, name), len(path)))
         table.renamed.connect(lambda old, new: old and self._rename_key((*base, old), new))
-        self._table_target(base, table)
-        self._refreshers.append(fill)
-        fill()
+        self._value_table(table, base, lambda name: "m")
         regions = [r for r in dict.fromkeys([*self._domains(), *self._boundaries()]) if r not in (self._get(base, {}) or {})]
         self._parts.append(lambda: list(self._get(base, {}) or {}))
         if regions:
@@ -2045,27 +2344,23 @@ class FormPanel(QtWidgets.QScrollArea):
         self._name_field(page, path, "A sweep")
         base = (*path, "parameters")
         page.section("Swept values")
-        table = page.add(NameTable(("Name", "Values"), add_text=None))
+        table = page.add(NameTable(("Name", "Values", "Unit"), add_text=None))
         table.setObjectName("table:sweep")
         line = page.add(label("", "hint"))
         line.setObjectName("runs")
 
-        def fill():
+        def count():
             swept = self._get(base, {})
-            swept = swept if isinstance(swept, dict) else {}
-            table.set_rows([(k, ", ".join(as_text(x) for x in v) if isinstance(v, (list, tuple)) else as_text(v))
-                            for k, v in swept.items()])
-            text, fine = run_count(swept, as_text(self._get((*path, "combine"), "all")))
+            text, fine = run_count(swept if isinstance(swept, dict) else {}, as_text(self._get((*path, "combine"), "all")))
             if line.text() != text or line.property("role") != ("hint" if fine else "problem"):
                 line.setText(text)
                 set_role(line, "hint" if fine else "problem")
                 repolish(line)
-        table.cell_edited.connect(lambda name, col, text: text and self._write((*base, name), text))
         table.removed.connect(lambda name: self._write((*base, name), None))
         table.renamed.connect(lambda old, new: old and self._rename_key((*base, old), new))
-        self._table_target(base, table)
-        self._refreshers.append(fill)
-        fill()
+        self._value_table(table, base, self._unit_of, several=True)
+        self._refreshers.append(count)
+        count()
         nums = self._table()
         free = [k for k in nums if k not in (self._get(base, {}) or {})]
         self._parts.append(lambda: [k for k in self._table() if k not in (self._get(base, {}) or {})])

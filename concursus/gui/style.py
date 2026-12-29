@@ -38,6 +38,10 @@ QLabel[role="hint"] { color: %(muted)s; font-size: 12px; }
 QLabel[role="problem"] { color: %(error)s; font-size: 12px; }
 QLabel[role="caution"] { background: #FFF4DB; border: 1px solid %(warning)s; border-radius: 4px; padding: 6px 8px; }
 QLabel[role="unit"] { color: %(muted)s; }
+QToolButton[role="unit"] { background: %(paper)s; border: 1px solid %(line)s; border-radius: 4px; padding: 4px 5px; color: %(navy_soft)s; }
+QToolButton[role="unit"]:hover { border-color: %(navy_soft)s; }
+QToolButton[role="unit"]:disabled { background: transparent; border-color: transparent; color: %(muted)s; }
+QToolButton[place="table"] { background: transparent; border: 0; border-radius: 0; padding: 0; }
 QTreeWidget, QListWidget, QTableWidget, QTreeView, QListView, QTableView { background: %(paper)s; border: 1px solid %(line)s;
     border-radius: 4px; alternate-background-color: %(panel)s; }
 QTreeWidget::item, QListWidget::item { padding: 3px 2px; }
@@ -57,11 +61,12 @@ QToolTip { background: %(navy)s; color: white; border: 0; padding: 4px 6px; }
 
 
 def mono_font(size=12):
+    """The font for numbers and code. Its size is in pixels like that of the style sheet: a point is larger on Windows."""
     from PySide6 import QtGui
     f = QtGui.QFont()
     f.setFamilies([s.strip() for s in MONO.split(",")])
     f.setStyleHint(QtGui.QFont.StyleHint.Monospace)
-    f.setPointSize(size)
+    f.setPixelSize(size)
     return f
 
 

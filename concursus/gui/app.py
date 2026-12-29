@@ -39,7 +39,7 @@ class _Mesher(QtCore.QThread):
         try:
             from ..model import KERNEL, Model
             with KERNEL:                                        # one user of the mesher at a time
-                model = Model(self.spec)
+                model = Model(self.spec, check_units=False)     # units are listed under Problems
                 model.mesh
             self.done.emit(model, "")
         except Exception as exc:                                # noqa: BLE001
@@ -313,7 +313,7 @@ class Window(QtWidgets.QMainWindow):
         try:
             from ..model import Model
             from ..validate import shape_of
-            self.shape3d.set_model(Model(spec, geometry=shape_of(spec)))
+            self.shape3d.set_model(Model(spec, geometry=shape_of(spec), check_units=False))
         except Exception:                                       # noqa: BLE001
             self.shape3d.set_model(None)
 

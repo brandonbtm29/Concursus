@@ -236,6 +236,11 @@ def is_pure(d):
     return same(d, PURE)
 
 
+def by_mass(d):
+    """A dimension with amounts counted in kilograms in place of moles."""
+    return (d[0], _round(d[1] + d[5]), *d[2:5], 0.0, 0.0)
+
+
 # ---------------------------------------------------------------- what a dimension is called and which units are offered
 
 # (what it is, the SI unit, other units in common use)

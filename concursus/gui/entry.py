@@ -1,0 +1,160 @@
+"""What a number and its unit look like in a field, and what a typed text means in the model file.
+
+The model file is the only place a unit is kept: a field that shows 25 beside mm stands for ``25[mm]``, and one that
+shows 0.025 beside the SI unit for the plain number ``0.025``. Nothing here needs a window.
+"""
+from __future__ import annotations
+
+import re
+
+from .. import units
+from ..expr import ExprError, evaluate
+
+NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+_SUM = r"[\d\s.+\-*/^()eE]+"                                    # arithmetic with plain numbers and nothing else
+_LETTER = r"A-Za-z\u00b5\u03bc\u00b0\u03a9\u2126\u00c5\u212b%"
+_DEGREES = {"C": "degC", "F": "degF", "c": "degC", "f": "degF"}
+
+
+def _closed(text):
+    """Whether the bracket that opens a text is the one that ends it: true for (1+2), not for (1)+(2)."""
+    depth = 0
+    for i, ch in enumerate(text):
+        depth += (ch == "(") - (ch == ")")
+        if depth == 0:
+            return i == len(text) - 1
+    return False
+
+
+def split(text):
+    """The number and the unit of a single quantity: ('25', 'mm') for 25[mm], ('2*25', 'mm') for (2*25)[mm] and ('25', '')
+    for a plain number. None for anything else, such as a name or a formula."""
+    t = str(text).strip()
+    if re.fullmatch(NUMBER, t):
+        return t, ""
+    m = re.fullmatch(rf"({NUMBER}|\({_SUM}\))\s*\[([^\[\]]+)\]", t)
+    if not m:
+        return None
+    number, unit = m.group(1), units.tidy(m.group(2))
+    if number.startswith("("):
+        if not _closed(number):
+            return None
+        number = number[1:-1].strip()
+    return number, unit
+
+
+def join(number, unit):
+    """The text that stands for a number in a unit, the plain number when there is none."""
+    number = str(number).strip()
+    if not unit or not number:
+        return number
+    if unit in units.OFFSET_UNITS and not re.fullmatch(NUMBER, number):     # only a plain number can have degrees
+        number = f"{value(number):.12g}"
+    return f"{number}[{unit}]" if re.fullmatch(NUMBER, number) else f"({number})[{unit}]"
+
+
+def value(number):
+    return float(evaluate(number, {}.__getitem__))
+
+
+def typed(text, si=None, unit=""):
+    """What a text typed into a field means. ``25`` takes the unit that stands beside the field, ``25 mm`` and ``25[mm]``
+    bring their own, and a formula is left as it is. ``si`` is the SI unit of the setting where it has one."""
+    t = str(text).strip()
+    if not t:
+        return ""
+    q = split(t)
+    if q and q[1]:
+        return join(*q)
+    m = re.fullmatch(rf"({NUMBER})\s*((?:1\s*/\s*)?[{_LETTER}].*)", t)
+    if m and not re.search(r"[\[\]=<>,+]", m.group(2)):          # 25 mm, 25mm, 5 W/(m K), 3 1/min
+        word = units.tidy(m.group(2))
+        if si == "K":
+            word = _DEGREES.get(word, word)
+        if re.fullmatch(r"[A-Za-z_]+", word) or units.dimension(word) is not None:
+            return f"{m.group(1)}[{units.shown(word)}]"
+    if unit and (q or re.fullmatch(_SUM, t)):
+        try:
+            value(t)
+            return join(t, unit)
+        except (ExprError, ArithmeticError, ValueError, KeyError):
+            return t
+    return t
+
+
+def fits(unit, si):
+    """Whether a unit can stand beside a field with this SI unit: it measures the same, or mass where moles are counted.
+    Without ``si`` any unit can."""
+    if not unit or si is None:
+        return True
+    have, want = units.dimension(unit), units.dimension(si)
+    return have is not None and want is not None and (units.same(have, want) or units.by_mass(have) == units.by_mass(want))
+
+
+def shared(texts, si=None):
+    """The numbers of some quantities and the one unit they have in common, or None when there is no such unit. A blank
+    stays blank, and a zero goes with every unit except degrees."""
+    got = [split(t) if str(t).strip() else ("", None) for t in texts]
+    if None in got:
+        return None
+    own = {u for n, u in got if n and not (u == "" and _is_zero(n))}
+    if not own:
+        own = {u for n, u in got if n} or {""}
+    if len(own) > 1:
+        return None
+    unit = own.pop()
+    if unit in units.OFFSET_UNITS and any(u == "" for n, u in got if n) or not fits(unit, si):
+        return None
+    return [n for n, _ in got], unit
+
+
+def _is_zero(number):
+    return bool(re.fullmatch(r"[+-]?0*\.?0*(?:[eE][+-]?\d+)?", number)) and "0" in number
+
+
+def together(numbers, unit):
+    """The texts of some numbers in one unit. A zero stays a plain 0, unless nothing else would keep the unit."""
+    keep = unit in units.OFFSET_UNITS or all(_is_zero(n) for n in numbers if n)
+    return [n if _is_zero(n) and not keep else join(n, unit) for n in numbers]
+
+
+def neat(texts):
+    """Quantities in the one spelling the window writes, so that the same value reads the same."""
+    texts = [str(t).strip() for t in texts]
+    got = shared(texts)
+    return together(*got) if got else [join(*split(t)) if split(t) else t for t in texts]
+
+
+def change(numbers, unit, to, convert):
+    """The numbers for another unit: the same ones, or with ``convert`` those that stand for the same size."""
+    return [f"{units.convert(value(n), unit, to):.12g}" if n and convert else n for n in numbers]
+
+
+def convertible(unit, to):
+    """Whether a value in one unit has a value in the other. A concentration by mass has none in mol."""
+    a, b = units.dimension(unit), units.dimension(to)
+    return a is not None and b is not None and a[:-1] == b[:-1] and a[-1] == b[-1]
+
+
+def repick(texts, si, unit, to, convert):
+    """What the texts of a field become when the unit ``to`` is picked for them; ``unit`` stood beside them until now.
+    None when one of them is a formula. Quantities in different units, or in one that does not fit, keep their numbers."""
+    now = [typed(t, si, unit) for t in texts]
+    parts = [split(t) if t else ("", "") for t in now]
+    if None in parts:
+        return None
+    got = shared(now, si)
+    numbers = change(got[0], got[1] or si or "", to or si or "", True) if convert and got else [n for n, _ in parts]
+    return together(numbers, to)
+
+
+def swept(text):
+    """The quantities in the values of a sweep and what puts them back: '1[mm]:5[mm]:9' holds the first two."""
+    t = str(text).strip()
+    if ":" in t:
+        parts = t.split(":")
+        log = parts[0].strip() == "log"
+        ends = parts[1:3] if log else parts[:2]
+        rest = parts[3:] if log else parts[2:]
+        return ends, lambda new: ":".join([*(["log"] if log else []), *new, *(r.strip() for r in rest)])
+    return t.split(","), lambda new: ", ".join(n.strip() for n in new)
