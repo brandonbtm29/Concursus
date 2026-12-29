@@ -9,7 +9,7 @@ from concursus.gui import entry
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PySide6 import QtCore, QtTest, QtWidgets
+    from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 except Exception:                                               # noqa: BLE001
     pytest.skip("PySide6 is not usable here", allow_module_level=True)
 
@@ -393,6 +393,80 @@ def test_a_list_that_becomes_the_active_window_changes_nothing_else(window, by):
     else:
         choose(m, "30 mm" if by == "convert" else "3 m")
         assert doc.get(("geometry", "params", "H")) == ("30[mm]" if by == "convert" else "3") and doc.undo_stack.count() == 1
+
+
+def undo_keys(window):
+    """Undo and Redo of the main window."""
+    doc, panel = window
+    for action, keys in ((doc.undo_stack.createUndoAction(panel), QtGui.QKeySequence.StandardKey.Undo),
+                         (doc.undo_stack.createRedoAction(panel), QtGui.QKeySequence.StandardKey.Redo)):
+        action.setShortcut(keys)
+        panel.addAction(action)
+    return (lambda w: (QtTest.QTest.keySequence(w, QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.Undo)), settle()),
+            lambda w: (QtTest.QTest.keySequence(w, QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.Redo)), settle()))
+
+
+@pytest.mark.parametrize("how", ["pick", "enter", "typed unit"])
+def test_undo_in_a_field_brings_back_the_number_with_its_unit(window, how):
+    """The field took its own older text back and kept the new unit. Enter then made 0.1 m into 0.1 mm."""
+    doc = window[0]
+    undo, redo = undo_keys(window)
+    H = ("geometry", "params", "H")
+    doc.set(H, 0.1)
+    b = at(window, ("geometry",), "H")
+    field, steps = line(window, "H"), doc.undo_stack.count()
+    write(field, "12 mm" if how == "typed unit" else "12")
+    if how == "pick":
+        choose(click(b), "12 mm")
+    else:
+        QtTest.QTest.keyClick(field, Qt.Key.Key_Return)
+        settle()
+    now = doc.get(H)
+    assert now == ("12" if how == "enter" else "12[mm]") and doc.undo_stack.count() == steps + 1
+    field = line(window, "H")
+    assert field.hasFocus() and field.text() == "12"
+    undo(field)
+    assert (doc.get(H), field.text(), at(window, ("geometry",), "H").text()) == (0.1, "0.1", "m \u25be")
+    field.setFocus()
+    QtTest.QTest.keyClick(field, Qt.Key.Key_Return)
+    settle()
+    assert doc.get(H) == 0.1
+    redo(field)
+    assert doc.get(H) == now and field.text() == "12"
+
+
+def test_undo_while_typing_takes_back_what_was_typed(window):
+    doc = window[0]
+    undo, redo = undo_keys(window)
+    at(window, ("geometry",), "H")
+    doc.set(("geometry", "params", "H"), "20[mm]")
+    field, steps = line(window, "H"), doc.undo_stack.index()
+    write(field, "33")
+    undo(field)
+    assert field.text() == "20" and doc.get(("geometry", "params", "H")) == "20[mm]" and doc.undo_stack.index() == steps
+    redo(field)
+    assert field.text() == "33" and doc.undo_stack.index() == steps
+
+
+def test_undo_under_an_open_cell_changes_its_number_too(window):
+    """Undo from the menu changed the unit beside an open cell but not the number in it."""
+    doc = window[0]
+    b = at(window, ("parameters",), "W_plate")
+    menu = b.choices()
+    pick(b, next(a.text() for a in next(a.menu() for a in menu.actions() if a.menu()).actions() if a.text().endswith(" cm")), convert=True)
+    settle()
+    assert doc.get(("parameters", "W_plate")) == "4[cm]"
+    t = table(window, "parameters")
+    t.table.setFocus()
+    t.table.setCurrentCell(0, 1)
+    t.table.editItem(t.table.item(0, 1))
+    settle()
+    assert t._editor().text() == "4"
+    doc.undo_stack.undo()
+    settle()
+    QtTest.QTest.keyClick(t._editor(), Qt.Key.Key_Return)
+    settle()
+    assert doc.get(("parameters", "W_plate")) == "40[mm]" and t.table.item(0, 1).text() == "40"
 
 
 def test_a_cleared_cell_keeps_the_number_in_the_file(window):

@@ -216,8 +216,25 @@ class ExprEdit(QtWidgets.QLineEdit):
         self.editingFinished.connect(self._finish)
 
     def _finish(self):
-        self.setModified(False)
+        self.settled()
         self.committed.emit(self.text().strip())
+
+    def settled(self):
+        """The text has gone to the file. The field forgets its own steps back, which hold the number but not the unit beside it."""
+        self.setModified(False)
+        if self.isUndoAvailable() or self.isRedoAvailable():
+            pos = self.cursorPosition()
+            self.setText(self.text())
+            self.setCursorPosition(pos)
+
+    def event(self, e):
+        """Undo and Redo first go through what is being typed here, and then through the edits of the model file."""
+        if e.type() == QtCore.QEvent.Type.ShortcutOverride:
+            keys = QtGui.QKeySequence.StandardKey
+            if (e.matches(keys.Undo) and not self.isUndoAvailable()) or (e.matches(keys.Redo) and not self.isRedoAvailable()):
+                e.ignore()
+                return False
+        return super().event(e)
 
     def put(self, text):
         """Show a value from the file without disturbing a field that is being typed in."""
@@ -645,7 +662,8 @@ class NameTable(QtWidgets.QWidget):
                         t.setItem(r, c, self._item(row[c] if c < len(row) else "", c))
                 self._fit()
             else:
-                editing = t.currentIndex() if t.state() == t.State.EditingState else None
+                ed = self._editor()                             # an open cell keeps what was typed in it, and only that
+                editing = t.currentIndex() if t.state() == t.State.EditingState and (ed is None or ed.isModified()) else None
                 for r, row in enumerate(rows):
                     for c in range(t.columnCount()):
                         text = row[c] if c < len(row) else ""
@@ -1101,7 +1119,7 @@ class ParamForm(QtWidgets.QWidget):
         if new is not None:                                     # else a formula was typed just now
             texts = new
             for f in ed.lines():
-                f.setModified(False)
+                f.settled()
             u.show_unit(to)
         self._commit(key, texts if p.kind == "vector" else texts[0])
 
