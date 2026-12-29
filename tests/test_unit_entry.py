@@ -448,6 +448,80 @@ def test_undo_while_typing_takes_back_what_was_typed(window):
     assert field.text() == "33" and doc.undo_stack.index() == steps
 
 
+def test_redo_brings_back_the_last_step_and_not_digits_typed_before_it(window):
+    """Two steps back and one forward showed the typed 59, and leaving the field wrote it into the file."""
+    doc, H = window[0], ("geometry", "params", "H")
+    undo, redo = undo_keys(window)
+    at(window, ("geometry",), "H")
+    doc.set(H, "5[cm]")
+    doc.set(H, "5[mm]")
+    settle()
+    field = line(window, "H")
+    field.setFocus()
+    field.end(False)
+    QtTest.QTest.keyClicks(field, "9")
+    assert field.text() == "59"
+    undo(field)
+    assert (doc.get(H), field.text()) == ("5[mm]", "5")
+    undo(field)
+    assert (doc.get(H), field.text(), at(window, ("geometry",), "H").text()) == ("5[cm]", "5", "cm \u25be")
+    field = line(window, "H")
+    field.setFocus()
+    redo(field)
+    assert (doc.get(H), field.text(), at(window, ("geometry",), "H").text()) == ("5[mm]", "5", "mm \u25be")
+
+
+def test_digits_taken_back_do_not_wait_in_a_field_that_was_left(window):
+    doc = window[0]
+    undo, _ = undo_keys(window)
+    at(window, ("geometry",), "H")
+    field, other, now = line(window, "H"), line(window, "W"), doc.text
+    field.setFocus()
+    QtTest.QTest.keyClicks(field, "9")
+    undo(field)
+    other.setFocus()
+    settle()
+    assert not field.isRedoAvailable() and doc.text == now
+
+
+def test_redo_in_an_open_cell_forgets_digits_typed_before_a_step_of_the_file(window):
+    doc, W = window[0], ("parameters", "W_plate")
+    at(window, ("parameters",), "W_plate")
+    doc.set(W, "40[cm]")
+    settle()
+    t = table(window, "parameters")
+    t.table.setFocus()
+    t.table.setCurrentCell(0, 1)
+    t.table.editItem(t.table.item(0, 1))
+    settle()
+    cell = t._editor()
+    QtTest.QTest.keyClicks(cell, "9")
+    cell.undo()
+    assert cell.text() == "40" and cell.isRedoAvailable()
+    doc.undo_stack.undo()
+    settle()
+    assert doc.get(W) == "40[mm]" and t._editor().text() == "40" and not t._editor().isRedoAvailable()
+
+
+def test_undo_takes_back_a_name_that_was_completed(window):
+    doc = window[0]
+    undo, redo = undo_keys(window)
+    at(window, ("geometry",), "H")
+    doc.set(("geometry", "params", "H"), "20[mm]")
+    settle()
+    field, now = line(window, "H"), doc.text
+    field.setFocus()
+    field.selectAll()
+    QtTest.QTest.keyClicks(field, "2*W_p")
+    field._insert("W_plate")
+    assert field.text() == "2*W_plate" and field.cursorPosition() == 9 and field.isModified()
+    assert not field._completer.popup().isVisible()
+    undo(field)
+    assert field.text() != "2*W_plate" and doc.text == now
+    redo(field)
+    assert field.text() == "2*W_plate" and doc.text == now
+
+
 def test_undo_under_an_open_cell_changes_its_number_too(window):
     """Undo from the menu changed the unit beside an open cell but not the number in it."""
     doc = window[0]
@@ -574,6 +648,17 @@ def test_the_column_does_not_get_narrower_than_its_form(app):
     settle()
     assert panel.NARROW < panel.width() <= panel.WIDE and panel.page.width() <= panel.viewport().width()
     split.close()
+
+
+def test_the_unit_can_be_read_in_the_narrowest_column(window):
+    window[1].setStyleSheet(style.SHEET)
+    window[1].resize(window[1].NARROW, 800)
+    b = at(window, ("physics", 0), "rho")
+    settle()
+    window[1].resize(window[1].minimumWidth(), 800)
+    settle()
+    assert b.width() >= min(b.sizeHint().width(), b.NARROW)
+    assert b.toolTip().startswith("kg/m\u00b3\nClick for other units")
 
 
 def test_a_long_number_can_be_read_in_a_narrow_field(window):

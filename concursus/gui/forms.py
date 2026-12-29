@@ -197,6 +197,15 @@ def repolish(widget):
     widget.style().polish(widget)
 
 
+def forget_steps(line):
+    """Undo and Redo in a line start afresh from the text it shows."""
+    line.setModified(False)
+    if line.isUndoAvailable() or line.isRedoAvailable():
+        pos = line.cursorPosition()
+        line.setText(line.text())
+        line.setCursorPosition(pos)
+
+
 class ExprEdit(QtWidgets.QLineEdit):
     """One line for a number, a unit or an expression. It completes the name being typed and reports the text
     when the field loses focus or Enter is pressed."""
@@ -223,15 +232,12 @@ class ExprEdit(QtWidgets.QLineEdit):
 
     def settled(self):
         """The text has gone to the file. The field forgets its own steps back, which hold the number but not the unit beside it."""
-        self.setModified(False)
-        if self.isUndoAvailable() or self.isRedoAvailable():
-            pos = self.cursorPosition()
-            self.setText(self.text())
-            self.setCursorPosition(pos)
+        forget_steps(self)
 
     def focusOutEvent(self, e):
         super().focusOutEvent(e)
         if e.reason() not in (Qt.FocusReason.PopupFocusReason, Qt.FocusReason.ActiveWindowFocusReason):
+            self.settled()
             self.setCursorPosition(0)                           # a text that is too long shows its start, not its end
 
     def event(self, e):
@@ -249,8 +255,10 @@ class ExprEdit(QtWidgets.QLineEdit):
 
     def put(self, text):
         """Show a value from the file without disturbing a field that is being typed in."""
-        if text == self.text() or (self.hasFocus() and self.isModified()):
+        if self.hasFocus() and self.isModified():
             return
+        if text == self.text():
+            return self.settled()                               # else Redo brings back digits typed before this step of the file
         pos = self.cursorPosition()
         self.setText(text)
         self.setCursorPosition(min(pos, len(text)) if self.hasFocus() else 0)
@@ -271,11 +279,10 @@ class ExprEdit(QtWidgets.QLineEdit):
         c.complete(rect)
 
     def _insert(self, name):
-        pos, word = self.cursorPosition(), self._word()
-        text = self.text()
-        self.setText(text[: pos - len(word)] + name + text[pos:])
-        self.setCursorPosition(pos - len(word) + len(name))
-        self.setModified(True)
+        word = self._word()
+        self.setSelection(self.cursorPosition() - len(word), len(word))
+        self.insert(name)                                       # as if typed, so that Undo takes it back here
+        self._completer.popup().hide()
 
     def keyPressEvent(self, e):
         c = self._completer
@@ -297,6 +304,7 @@ class UnitButton(QtWidgets.QToolButton):
     number as it is, and under Convert with the number that keeps the size. ``picked(unit, convert)`` reports the choice."""
     picked = QtCore.Signal(str, bool)
     NONE = "none"                                               # shown for a parameter without a unit
+    NARROW = 88                                                 # a unit that needs more is cut short in a narrow column
 
     def __init__(self, si, parent=None, step=False):
         """``step`` is for a difference between two temperatures, which cannot be in degrees that count from a zero."""
@@ -307,10 +315,13 @@ class UnitButton(QtWidgets.QToolButton):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # Tab goes from number to number, a unit can also be typed
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
-        self.setMinimumWidth(48)                                # a wide font or a long unit is cut short, the form keeps its width
         self.clicked.connect(self.open)
         QtWidgets.QApplication.instance().focusChanged.connect(self._follow)
         self.show_unit("")
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        return QtCore.QSize(min(max(size.width(), 48), self.NARROW), size.height())
 
     def _follow(self, _, now):
         """Leave the focus in the line being typed in when this is clicked. Without the proxy Qt hands it to the parent, and the
@@ -327,9 +338,9 @@ class UnitButton(QtWidgets.QToolButton):
         shown = units.pretty(unit or self.si) or (self.NONE if able else "")
         self.setText(f"{shown} \u25be" if able else shown)
         self.setEnabled(able)
-        self.setToolTip(tip or (f"Click for other units, or type one after the number, as in 5 {units.pretty((listed[1:] or ['mm'])[0])}."
-                                if able else "" if not listed else
-                                "A formula is worked out in SI units. Write units inside it, as in 2[mm]*n."))
+        more = f"Click for other units, or type one after the number, as in 5 {units.pretty((listed[1:] or ['mm'])[0])}." if able else \
+            "A formula is worked out in SI units. Write units inside it, as in 2[mm]*n." if listed else ""
+        self.setToolTip(tip or "\n".join(t for t in (shown, more) if t))       # the unit first, it may be cut short on the button
 
     def _offered(self, now=""):
         """The units of the list, the SI unit first, and the one in use if it is another."""
@@ -685,6 +696,8 @@ class NameTable(QtWidgets.QWidget):
                             continue
                         if t.item(r, c).text() != text:
                             t.item(r, c).setText(text)
+                if ed is not None and not ed.isModified():
+                    forget_steps(ed)
             for r, key in enumerate(keys):
                 for c in range(t.columnCount()):
                     t.item(r, c).setToolTip((tips or {}).get((key, c)) or (rows[r][c] if c < len(rows[r]) else ""))
