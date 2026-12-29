@@ -92,8 +92,12 @@ def field(result, expr, index=-1, ax=None, cmap=None, levels=0, mesh=False, arro
         ax.axvline(0, color="0.4", lw=0.6, ls="-.")
         sides = [1, -1]
     if levels:
-        for sgn in sides:
-            _visible(ax.tricontour(Triangulation(sgn * x, y, C[~bad]), vv, levels=levels, colors="k", linewidths=0.4), im)
+        cells = C[~bad]
+        for at, out in contour_parts(v, levels, cells, np.c_[x, y], vmin, vmax):
+            for sgn in sides:
+                part = Triangulation(sgn * x, y, cells, None if out is None else out[cells].any(axis=1))
+                _visible(ax.tricontour(part, vv, levels=at, colors="k", linewidths=0.4), im)
+        ax.margins(0)                                           # with or without lines, so that the frame does not jump
     if mesh:
         Xm, Cm, _, _ = result.grid([], region, n=1) if False else result.system.sample([expr], region, n=1)[:4]
         ax.triplot(Triangulation(Xm[:, 0] * f, Xm[:, 1] * f, Cm), color="w", lw=0.25, alpha=0.5)
@@ -107,6 +111,99 @@ def field(result, expr, index=-1, ax=None, cmap=None, levels=0, mesh=False, arro
     if colorbar:
         fig.colorbar(im, ax=ax, shrink=0.85, pad=0.05)
     return fig
+
+
+def contour_levels(v, levels, vmin=None, vmax=None, asked=None):
+    """The values at which contour lines are drawn, as a sorted list. ``levels`` is a number of lines, for which
+    Matplotlib's round numbers are taken, or a list of values. ``asked`` says that someone named the values
+    themselves, which a list stands for unless told otherwise.
+
+    There are none when the values are even but for rounding, compared with their size, or when the colour range
+    ``vmin`` to ``vmax`` shows them all in one colour. A round number at an end of the values is left out."""
+    from matplotlib.ticker import MaxNLocator
+    v = np.asarray(v, float)
+    v = v[np.isfinite(v)]
+    lo, hi = (float(v.min()), float(v.max())) if v.size else (0.0, 0.0)
+    asked = np.ndim(levels) > 0 if asked is None else asked
+    size, colours = max(abs(lo), abs(hi)), vmax - vmin if None not in (vmin, vmax) else 0.0
+    if not hi - lo > max(1e-9 * size, (1e-9 if asked else 1e-5) * colours):
+        return []
+    if np.ndim(levels) == 0:
+        levels = MaxNLocator(int(levels) + 1, min_n_ticks=1).tick_values(lo, hi)
+    edge = 0.0 if asked else 1e-6 * (hi - lo)
+    return sorted({q for q in map(float, levels) if (lo <= q <= hi if asked else lo + edge < q < hi - edge)})
+
+
+def contour_parts(v, levels, cells, points=None, vmin=None, vmax=None, asked=None):
+    """What to draw for ``contour_levels``: pairs of a list of levels and the points to leave out, or None.
+
+    Large parts of a picture often rest at a round number: the plate that is still at 25 degC, the fluid nothing
+    has reached yet. The solver leaves small ripples there, and a line at that value becomes a tangle over the
+    whole part. So a level gets no line in a connected part that is more than a twentieth of the picture, stays
+    within a ten-thousandth of the range of the level, and is cut to shreds by the line. A true line through a
+    weak field, such as the one between two directions of a magnetic field, stays. So does the line outside such
+    a part. For values someone asked for, only differences in the last digits count as rest. ``cells`` holds the
+    corners of triangles, tetrahedra or, without ``points``, of squares that are all equally large. Cells with a
+    value missing are not part of the picture."""
+    v, cells = np.asarray(v, float), np.asarray(cells)
+    v = np.where(np.isfinite(v), v, np.nan)
+    asked = np.ndim(levels) > 0 if asked is None else asked
+    levels = contour_levels(v, levels, vmin, vmax, asked)
+    if not levels:
+        return []
+    cells = cells[np.isfinite(v)[cells].all(axis=1)]
+    size = np.ones(len(cells))
+    if points is not None:
+        edges = np.asarray(points)[cells[:, 1:]] - np.asarray(points)[cells[:, :1]]
+        size = np.sqrt(np.abs(np.linalg.det(edges @ edges.transpose(0, 2, 1))))
+    still = 1e-12 * np.nanmax(np.abs(v)) if asked else 1e-4 * (np.nanmax(v) - np.nanmin(v))
+    free, parts = [], []
+    for q in levels:
+        rest = (np.abs(v - q) <= still)[cells].all(axis=1)
+        if size[rest].sum() > 0.05 * size.sum():
+            tangled = _tangled(cells[rest], v > q, points, size[rest], 0.05 * size.sum())
+            if tangled.any():
+                out = np.zeros(len(v), bool)
+                out[cells[rest][tangled]] = True
+                left = v[cells[~out[cells].any(axis=1)]]
+                if left.size and left.min() < q < left.max():
+                    parts.append(([q], out))
+                continue
+        free.append(q)
+    return ([(free, None)] if free else []) + parts
+
+
+def _tangled(cells, above, points, size, least):
+    """Which of these cells lie in a connected part larger than ``least`` that the line between the points
+    ``above`` and the others cuts into more than ten pieces, or in more than half of its cells. A true line makes
+    a few pieces and ripples make dozens, but in a coarse mesh there is no room for dozens, and in a body a surface
+    through ripples leaves two pieces, like a sponge. Points at the same place count as one, because a field that
+    jumps from element to element has its own points in each."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    used, corner = np.unique(cells, return_inverse=True)
+    corner = corner.reshape(cells.shape)
+    if points is not None:
+        P = np.asarray(points)[used]
+        P = np.rint((P - P.min(axis=0)) / np.where(np.ptp(P, axis=0) > 0, np.ptp(P, axis=0), 1) * 2 ** 20).astype(np.int64)
+        corner = np.unique(P @ 2 ** (21 * np.arange(P.shape[1], dtype=np.int64)), return_inverse=True)[1].reshape(-1)[corner]
+    up = above[cells]
+    cut = up.any(axis=1) & ~up.all(axis=1)
+    a, b = np.triu_indices(cells.shape[1], 1)
+    if points is None:                                          # the sides of a square, without its diagonals
+        a, b = np.arange(cells.shape[1]), np.roll(np.arange(cells.shape[1]), -1)
+
+    def joined(k):              # the number of the connected piece each corner is in
+        i, j = k[:, a].ravel(), k[:, b].ravel()
+        same = (i ^ j) & 1 == 0
+        n = k.max() + 1
+        return connected_components(coo_matrix((np.ones(same.sum(), bool), (i[same], j[same])), (n, n)), directed=False)[1][k]
+
+    part = joined(2 * corner)[:, 0]                             # one number for the whole cell
+    _, first = np.unique(joined(2 * corner + up), return_index=True)
+    pieces = np.bincount(part[first // cells.shape[1]], minlength=part.max() + 1)
+    shreds = (pieces > 10) | (np.bincount(part, cut) > 0.5 * np.bincount(part))
+    return (shreds & (np.bincount(part, size) > least))[part]
 
 
 def _visible(lines, im):
@@ -271,7 +368,11 @@ def slice3d(result, expr, normal="z", position=None, index=-1, n=160, ax=None, c
     im = ax.pcolormesh(gi * f, gj * f, np.ma.masked_invalid(v), cmap=cmap or CMAPS.get(expr, "viridis"), shading="auto",
                        rasterized=True, vmin=vmin, vmax=vmax)
     if levels:
-        _visible(ax.contour(gi * f, gj * f, np.ma.masked_invalid(v), levels=levels, colors="k", linewidths=0.4), im)
+        at = np.arange(ni * nj).reshape(nj, ni)
+        squares = np.stack([at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]], axis=-1).reshape(-1, 4)
+        for at, out in contour_parts(v.ravel(), levels, squares, None, vmin, vmax):
+            w = np.ma.masked_invalid(v if out is None else np.where(out.reshape(v.shape), np.nan, v))
+            _visible(ax.contour(gi * f, gj * f, w, levels=at, colors="k", linewidths=0.4), im)
     ax.set_aspect("equal")
     ax.set_xlabel(f"{'xyz'[i]} ({unit})")
     ax.set_ylabel(f"{'xyz'[j]} ({unit})")
@@ -279,6 +380,23 @@ def slice3d(result, expr, normal="z", position=None, index=-1, n=160, ax=None, c
     ax.set_title(f"{_label(result, expr)}   {normal} = {pos * f:.4g} {unit}{when}", fontsize=10)
     fig.colorbar(im, ax=ax, shrink=0.85)
     return fig
+
+
+class _RoomBeside:
+    """Keeps a strip on the right of a 3D picture free for the numbers and the name of the z axis, which stand
+    outside the space Matplotlib gives the picture. It is as wide as the text whatever the size of the figure."""
+
+    def __init__(self, ax, points=45):
+        self.ax, self.points = ax, points
+        ax.set_axes_locator(self)
+
+    def __call__(self, ax, renderer):
+        from matplotlib.transforms import Bbox
+        p, inches = ax.get_position(original=True), ax.figure.bbox.width / ax.figure.dpi
+        return Bbox.from_extents(p.x0, p.y0, p.x1 - min(self.points / 72 / inches, 0.5 * p.width), p.y1)
+
+    def get_subplotspec(self):                                  # the tight layout asks for it
+        return self.ax.get_subplotspec()
 
 
 def surface3d(result, expr, index=-1, ax=None, cmap=None, elev=24, azim=-58, deform=None, vmin=None, vmax=None):
@@ -317,6 +435,7 @@ def surface3d(result, expr, index=-1, ax=None, cmap=None, elev=24, azim=-58, def
         s(f"{l} ({unit})")
     ax.set_title(_title(result, expr, index % max(len(result.times), 1)), fontsize=10)
     fig.colorbar(mpl.cm.ScalarMappable(norm, cm), ax=ax, shrink=0.6, pad=0.08)
+    _RoomBeside(ax)                                             # or the colour bar covers the name of the z axis
     return fig
 
 

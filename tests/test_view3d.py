@@ -211,6 +211,146 @@ def test_deformed_shape_uses_the_scale_of_the_flat_picture(pv):
         scene.p.close()
 
 
+def scene_of(pv, model, size=(600, 500)):
+    """The picture of a shape without a window around it."""
+    scene = view3d.ShapeScene(pv.Plotter(off_screen=True, window_size=size))
+    scene.build(view3d.shape_parts(model))
+    return scene
+
+
+def eye(scene):
+    """Where the camera stands (as degrees around z and above the ground), how far away, and which way is up."""
+    cam = scene.p.camera
+    v = np.array(cam.position) - cam.focal_point
+    return np.degrees([np.arctan2(v[1], v[0]), np.arcsin(v[2] / np.linalg.norm(v))]), np.linalg.norm(v), np.array(cam.up)
+
+
+def places(scene, points):
+    """Points of the shape as pixels of the picture, from the lower left."""
+    ren, at = scene.p.renderer, []
+    for point in points:
+        ren.SetWorldPoint(*point, 1.0)
+        ren.WorldToDisplay()
+        at.append(ren.GetDisplayPoint()[:2])
+    return np.array(at)
+
+
+def test_turning_keeps_a_solid_upright(pv, pin):
+    scene = scene_of(pv, pin)
+    try:
+        (round_, high), far, _ = eye(scene)
+        centre, z = np.array(scene.p.camera.focal_point), np.array([0, 0, 1.0])
+        front = centre + 0.2 * (np.array(scene.p.camera.position) - centre)
+        start = places(scene, [centre, front])
+        for turn, axis, sign in (({"left": 15}, 0, -1), ({"left": -15}, 0, 1), ({"up": 15}, 1, 1), ({"up": -15}, 1, -1)):
+            scene.look("iso")
+            scene.turn(**turn)
+            moved = places(scene, [centre, front]) - start      # the middle stays, the front goes where the name says
+            assert np.abs(moved[0]).max() < 1 and sign * moved[1][axis] > 5 and abs(moved[1][1 - axis]) < 3, turn
+            assert np.isclose(eye(scene)[1], far)
+        scene.look("iso")
+        for _ in range(24):                                     # once around in steps of 15 degrees
+            scene.turn(left=15)
+            assert np.isclose(eye(scene)[0][1], high) and eye(scene)[2] @ z > 0
+        assert np.allclose(eye(scene)[0], (round_, high), atol=1e-6)
+        for up, end in ((-15, 90), (15, -90)):                  # down until it is seen from the top, up until from below
+            for _ in range(14):
+                scene.turn(up=up)
+                assert eye(scene)[2] @ z > -1e-6                # and never over to the other side
+            assert np.isclose(eye(scene)[0][1], end, atol=1e-3)
+            upright = eye(scene)[2]
+            scene.turn(left=30)                                 # there it still turns like a wheel
+            assert np.isclose(upright @ eye(scene)[2], np.cos(np.radians(30)), atol=1e-6)
+    finally:
+        scene.p.close()
+
+
+@pytest.mark.parametrize("perspective", [True, False])
+def test_zooming_enlarges_the_picture_and_stays_outside(pv, pin, perspective):
+    scene = scene_of(pv, pin)
+    try:
+        scene.perspective(perspective)
+        scene.fit()
+        lo, hi = np.array(pin.geometry.bbox)
+        ends, far, still = [lo, hi], eye(scene)[1], scene.frame().astype(float)
+        wide = lambda: float(np.linalg.norm(np.diff(places(scene, ends), axis=0)))      # noqa: E731
+        first = wide()
+        scene.zoom(1.25)
+        assert 1.2 < wide() / first < 1.3
+        for _ in range(20):
+            scene.zoom(1.25)
+        assert wide() / first > 50 and np.isclose(eye(scene)[1], far)                   # the eye did not go inside
+        for _ in range(21):
+            scene.zoom(1 / 1.25)
+        assert np.isclose(wide(), first, rtol=1e-6)
+        assert np.abs(scene.frame().astype(float) - still).mean() < 0.1                 # and all the way back
+        for _ in range(5):
+            scene.zoom(1 / 1.25)
+        assert 0.25 < wide() / first < 0.4 and drawn(scene.frame())
+        size = wide()
+        scene.perspective(not perspective)                      # the tick changes the depth, not the size
+        assert np.isclose(wide(), size, rtol=0.2)
+        scene.perspective(perspective)
+        scene.fit()
+        assert np.isclose(wide(), first, rtol=1e-3)
+        assert np.abs(scene.frame().astype(float) - still).mean() < 0.1
+    finally:
+        scene.p.close()
+
+
+def test_the_mesh_of_a_flat_shape_lets_its_colour_through(pv, sink):
+    """The lines were as wide as an outline, and a fine mesh looked like a grey sheet."""
+    scene = scene_of(pv, sink.model, size=(900, 700))
+    try:
+        plain = scene.frame().astype(float)
+        scene.show_edges(True)
+        meshed = scene.frame().astype(float)
+        shape = np.abs(plain - plain[2, 2]).max(axis=2) > 8
+        same = np.abs(meshed - plain).max(axis=2) < 60          # with thick lines this held for 15 % of the shape
+        assert 0.5 < same[shape].mean() < 0.98                  # there are lines, and most of the shape is not line
+        assert scene._shown["faces"][0].prop.line_width > 2       # the outline keeps its width
+    finally:
+        scene.p.close()
+
+
+def test_no_tangle_where_a_body_rests(pv, warming):
+    """Most of this block is at 25 but for ripples of a thousandth. No isosurface goes there, nor a line in a cut."""
+    expr = "25 + 100*if(x<0.5, 0.5-x, 0) + 1e-3*sin(60*x)*sin(60*y)*sin(60*z)"
+    scene = view3d.FieldScene(pv.Plotter(off_screen=True, window_size=[400, 300]))
+    try:
+        scene.set_result(warming)
+        for view, name in (({"kind": "slice", "normal": "y"}, "lines"), ({"kind": "surface"}, "field")):
+            scene.set_view({"expr": expr, "levels": 9, "vmin": 20, "vmax": 70} | view)      # 25, 30, 35 ... 65
+            ds = scene._data[name]
+            at = np.round(np.asarray(ds.point_data[expr]), 6)
+            assert not scene.message and {30, 40, 60} <= set(at), name
+            assert not ((at == 25) & (np.asarray(ds.points)[:, 0] > 0.7)).any(), name      # cells reach over the bend
+    finally:
+        scene.p.close()
+
+
+def test_an_even_field_has_no_lines(pv, warming):
+    """The first time of a run: the same temperature everywhere, but for the last digits."""
+    scene = view3d.FieldScene(pv.Plotter(off_screen=True, window_size=[400, 300]))
+    seen = lambda name: name in scene._actors and bool(scene._actors[name].GetVisibility())     # noqa: E731
+    try:
+        scene.set_result(warming)
+        cut = {"expr": "T", "kind": "slice", "normal": "y", "position": 0.5, "levels": 6, "vmin": 293.15, "vmax": 400}
+        scene.set_view(cut)
+        scene.set_time(4)
+        assert seen("lines") and scene._data["lines"].n_cells > 0
+        scene.set_time(0)
+        assert not scene.message and seen("field") and not seen("lines")
+        scene.set_view(cut | {"expr": "T + 1e-13*sin(9e3*x)*T"})
+        assert not scene.message and seen("field") and not seen("lines")
+        scene.set_view({"expr": "T", "kind": "surface", "levels": 6})           # no isosurface either, and no error
+        assert not scene.message and seen("ghost") and not seen("field")
+        scene.set_time(4)
+        assert seen("field") and scene._data["field"].n_cells > 0
+    finally:
+        scene.p.close()
+
+
 # ---- the widgets, where there is a screen
 
 @pytest.fixture
@@ -356,6 +496,74 @@ def test_shape_view_picks_in_a_flat_shape(app, sink):
         view.close()
 
 
+def test_buttons_turn_and_zoom(app, pin, sink):
+    from PySide6 import QtCore, QtTest
+    view = shown(app, view3d.ShapeView())
+    built = []
+    view.built.connect(lambda: built.append(1))
+    Left, turning = QtCore.Qt.MouseButton.LeftButton, ("left", "right", "up", "down")
+
+    def press(key):
+        before = view.frame().astype(float)
+        QtTest.QTest.mouseClick(view.buttons[key], Left)
+        spin(app, seconds=0.05)
+        return np.abs(view.frame().astype(float) - before).mean()
+
+    try:
+        press("in"), press("left"), press("fit")                # nothing to look at yet, and nothing breaks
+        view.set_model(pin)
+        spin(app, until=lambda: built)
+        assert all(b.isVisible() and b.toolTip() and b.accessibleName() for b in view.buttons.values())
+        assert view.sides.isVisible()
+        view.look("iso")
+        first = view.frame().astype(float)
+        for there, back in (("left", "right"), ("up", "down"), ("in", "out")):
+            assert press(there) > 1 and press(back) > 1
+            assert np.abs(view.frame().astype(float) - first).mean() < 0.2, there       # each undoes the other
+        press("in"), press("in"), press("fit")
+        assert np.abs(view.frame().astype(float) - first).mean() < 0.2
+        QtTest.QTest.mousePress(view.buttons["left"], Left)     # held down it goes on turning
+        turned = [eye(view.scene)[0][0]]
+        spin(app, until=lambda: turned.append(eye(view.scene)[0][0]) or len(np.unique(np.round(turned))) > 3)
+        QtTest.QTest.mouseRelease(view.buttons["left"], Left)
+        view.resize(500, 210)                                   # in a low pane the buttons get lower, pictures and all
+        spin(app)
+        shapes = [b.geometry() for b in view.buttons.values()]
+        assert all(b.iconSize().height() < g.height() <= 28 for b, g in zip(view.buttons.values(), shapes))
+        assert all(a.bottom() < b.top() for a, b in zip(shapes, shapes[1:]))
+        assert shapes[-1].bottom() <= view.buttons["in"].parent().height()
+        assert view.minimumSizeHint().height() < 190            # so the pane can be as low as the picture allows
+        view.resize(700, 520)
+        spin(app)
+        assert view.buttons["in"].height() == 28
+        QtTest.QTest.mousePress(view.buttons["left"], Left)     # held down while a flat shape arrives, it lets go
+
+        view.set_model(sink.model)                              # a flat shape has no other side
+        spin(app, until=lambda: len(built) == 2)
+        spin(app)
+        assert not view.sides.isVisible() and not any(view.buttons[k].isVisible() for k in turning)
+        up = view.scene.p.camera.up
+        spin(app, seconds=0.8)
+        assert not view.buttons["left"].isDown() and np.allclose(up, (0, 1, 0)) and view.scene.p.camera.up == up
+        assert view.buttons["in"].isVisible() and press("in") > 1
+        picked = []
+        view.picked.connect(lambda *a: picked.append(a))
+        away, to = np.array(view.plotter.camera.position), np.array(view.plotter.camera.focal_point)
+        centre = view.plotter.rect().center()                   # dragging it moves it, and neither turns nor picks
+        QtTest.QTest.mousePress(view.plotter, Left, pos=centre)
+        QtTest.QTest.mouseMove(view.plotter, centre + QtCore.QPoint(60, 25))
+        QtTest.QTest.mouseRelease(view.plotter, Left, pos=centre + QtCore.QPoint(60, 25))
+        spin(app, seconds=0.05)
+        shift = np.array(view.plotter.camera.position) - away
+        assert np.linalg.norm(shift[:2]) > 0 and abs(shift[2]) < 1e-9 * np.linalg.norm(away - to) and not picked
+        assert np.allclose(np.array(view.plotter.camera.focal_point) - to, shift)
+        view.set_model(pin)
+        spin(app, until=lambda: len(built) == 3)
+        assert view.sides.isVisible() and all(b.isVisible() for b in view.buttons.values())
+    finally:
+        view.close()
+
+
 def test_field_view(app, small, warming):
     from PySide6 import QtCore, QtTest
     view = shown(app, view3d.FieldView())
@@ -424,6 +632,7 @@ def test_field_view_flat(app, sink):
         view.set_view({"expr": "T", "levels": 8})
         spin(app)
         assert not view.scene.message and view.scene.flat and not view.perspective.isChecked()
+        assert view.buttons["in"].isVisible() and not view.buttons["left"].isVisible() and not view.sides.isVisible()
         assert view.scene._data["lines"].n_cells > 0 and drawn(view.frame())
     finally:
         view.close()

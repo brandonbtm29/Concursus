@@ -35,8 +35,11 @@ parameter, a material, a physics module, a boundary condition, a study step, an 
 a parameter name, and the unit beside it is the one a plain number is read in. A change goes into the file at once and is one
 step of Undo.
 
-**The shape** on the right turns with the mouse in 3D models. Tick Names to see what the boundaries are called and Mesh to
-see the elements. The selected boundary is orange. Clicking a face takes you to the setting that uses it.
+**The shape** is on the right. The buttons beside it zoom in and out, bring the whole shape back into view (Fit), and turn or
+tilt a 3D model in steps of 15 degrees. Hold a button down to go on. The mouse does the same: drag to turn, use the wheel to zoom,
+and drag with the middle button to move the shape. "Look from" shows it from one of the standard sides. A flat model has only
+Zoom and Fit, and dragging moves it. Tick Names to see what the boundaries are called and Mesh to see the elements. The
+selected boundary is orange. Clicking a face takes you to the setting that uses it.
 Clicking a domain takes you to a physics module that names it, or else to its material or to the physics that holds everywhere.
 
 ![A 3D model, with the heated face selected](images/window-3d.png)
@@ -59,6 +62,9 @@ delete it. Deleting removes its folder for good.
 **Views** are the pictures. Add a view offers a heat map, a slice or surface of a 3D model, a line graph along a cut, a value at
 a point over time, the outputs over time, the shape, and a map of a sweep. A view you want to keep with the model gets a tick
 at "Keep this view in the model file".
+
+A slice or a surface of a 3D model is drawn as a flat picture first, and pointing at a slice reads its value. Tick "Rotate in
+3D" above the pictures to see it in the 3D view, with the same buttons as beside the shape.
 
 **Colour range** decides what the colours span. All times keeps one scale while you step through time, which is what you want
 for comparing. This time fits the scale to the moment shown.

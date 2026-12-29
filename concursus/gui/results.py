@@ -483,6 +483,18 @@ def _take_over(fig, dpi):
     return fig
 
 
+def _hand_over(canvas, fig):
+    """Put another figure into a canvas that is on screen, and draw it before anything can be painted. The old
+    picture stays in sight until the new one is ready, so playing a run does not flicker."""
+    canvas.drawRectangle(None)                                  # a zoom box that was being dragged belongs to the old one
+    ratio = canvas.device_pixel_ratio
+    fig.set_canvas(canvas)
+    fig.set_dpi(fig.dpi * ratio)
+    fig.set_size_inches(canvas.width() * ratio / fig.dpi, canvas.height() * ratio / fig.dpi, forward=False)
+    canvas.figure = fig
+    canvas.draw()
+
+
 class _Nav(NavigationToolbar2):
     """Zoom and pan of matplotlib without its toolbar. The pane has three small buttons instead."""
 
@@ -542,11 +554,12 @@ class Pane(QtWidgets.QFrame):
         if self.widget3d is not None and self.widget3d.parent() is old:
             self.widget3d.setParent(None)
         self.layout().replaceWidget(old, body)
+        body.show()                     # now, or the pane is seen without it until the event loop gets to it
         self.body = body
         old.hide()
         old.deleteLater()               # the replaced canvases go, and their figures with them
         free_closed_figures()
-        self.canvases, self.navs = [], []
+        self.canvases, self.navs, self.captions = [], [], []
         for b in self.tools:
             b.setVisible(False)
 
@@ -578,41 +591,64 @@ class Pane(QtWidgets.QFrame):
         size of the text on screen, whatever the matplotlib settings of this computer say."""
         was = [_limits(c.figure.axes[0]) if c.figure.axes else None for c in self.canvases]
         zoomed = [w if keep_zoom and k < len(self._home) and w != self._home[k] else None for k, w in enumerate(was)]
-        body = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(body)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(2)
-        new, navs, home = [], [], []
+        captions, home, mode = list(captions) if any(captions) else [], [], self._mode
+        self.set_mode("")                   # the old zoom tools let go of the canvases
         for k, fig in enumerate(figs):
-            canvas = FigureCanvasQTAgg(_take_over(fig, dpi))
-            canvas.setMinimumSize(60, 40)
-            canvas.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
-            canvas.mpl_connect("motion_notify_event", partial(self._moved, k))
+            _take_over(fig, dpi)
             ax = fig.axes[0] if fig.axes else None
             home.append(_limits(ax) if ax else None)
             z = zoomed[k] if k < len(zoomed) else None
             if z and ax is not None and (z[0] == "3d") == (home[-1][0] == "3d"):
                 ax.view_init(z[1], z[2]) if z[0] == "3d" else (ax.set_xlim(z[0]), ax.set_ylim(z[1]))
+        flat = any(h and h[0] != "3d" for h in home)
+        if len(figs) == len(self.canvases) and len(captions) == len(self.captions):
+            for canvas, fig in zip(self.canvases, figs):
+                _hand_over(canvas, fig)
+            for label, text in zip(self.captions, captions):
+                label.setText(text)
+            free_closed_figures()
+        else:
+            self._lay_out(figs, captions, flat)
+        for k, canvas in enumerate(self.canvases):
+            canvas.mpl_connect("motion_notify_event", partial(self._moved, k))
+        self.navs, self._home = [_Nav(c) for c in self.canvases], home
+        for b in self.tools:
+            b.setVisible(flat)
+        self.set_mode(mode if flat else "")
+
+    def _lay_out(self, figs, captions, flat):
+        """New canvases for these figures, each with its caption above it, in place of what the pane held. Each
+        picture is drawn once: everything that has a say in its size comes first, the zoom tools of a ``flat``
+        picture too."""
+        body = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(body)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(2)
+        canvases, labels = [], []
+        for k, fig in enumerate(figs):
+            canvas = FigureCanvasQTAgg(fig)
+            canvas.setMinimumSize(60, 40)
+            canvas.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
             col = QtWidgets.QVBoxLayout()
             col.setSpacing(0)
-            if k < len(captions) and captions[k]:
+            if k < len(captions):
                 cap = QtWidgets.QLabel(captions[k])
                 cap.setProperty("role", "hint")
                 cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 col.addWidget(cap)
+                labels.append(cap)
             col.addWidget(canvas, 1)
             row.addLayout(col, 1)
-            new.append(canvas)
-            navs.append(_Nav(canvas))
+            canvases.append(canvas)
         self._swap(body)
-        self.canvases, self.navs, self._home = new, navs, home
-        flat = any(h and h[0] != "3d" for h in home)
+        self.canvases, self.captions = canvases, labels
         for b in self.tools:
             b.setVisible(flat)
-        mode, self._mode = self._mode if flat else "", ""
-        self.set_mode(mode)
-        for c in new:
-            c.draw_idle()
+        self.layout().activate()
+        body.layout().activate()
+        for c in canvases:
+            c.draw()                                            # what cannot be drawn is known here, as in _hand_over
+            c._draw_pending = False                             # its new size asked Matplotlib to do the same later
 
     def set_mode(self, mode):
         """Switch zoom or pan on. Asking for the mode that is on switches it off."""
@@ -1031,7 +1067,7 @@ class ResultsWorkspace(QtWidgets.QWidget):
             self.layout_buttons[mode] = b
         bar.addStretch(1)
         self.rotate = QtWidgets.QCheckBox("Rotate in 3D")
-        self.rotate.setToolTip("Show surface and slice views in a 3D viewer that turns with the mouse")
+        self.rotate.setToolTip("Show surface and slice views in the 3D view, with buttons to turn, tilt and zoom")
         self.rotate.clicked.connect(lambda: self.schedule(0))
         self.rotate.hide()
         bar.addWidget(self.rotate)
@@ -1793,6 +1829,7 @@ class ResultsWorkspace(QtWidgets.QWidget):
         for i in range(2):
             self.grid.setRowStretch(i, 1 if any(c[0] == i for c in cells) else 0)
             self.grid.setColumnStretch(i, 1 if any(c[1] == i for c in cells) else 0)
+        self.grid.activate()                    # the panes get their sizes before their pictures are drawn
 
     def visible_views(self):
         """The views that get a pane, and the layout: ticked views in list order, the selected one always."""
@@ -1906,6 +1943,9 @@ class ResultsWorkspace(QtWidgets.QWidget):
             except Exception as e:                              # noqa: BLE001
                 pane.show_message(f"That cannot be drawn: {e}" if isinstance(e, ExprError) else
                                   f"That cannot be drawn with these settings ({e}).")
+        if self.timebar.timer.isActive():                       # what was drawn while a run plays is on screen before
+            for canvas in (c for p in self.panes for c in p.canvases):      # the next moment is drawn
+                canvas.repaint()
         if self.status.text().startswith("Finding the colour range"):
             self.say("")
 
