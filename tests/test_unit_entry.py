@@ -258,7 +258,7 @@ def test_parameters_have_a_unit_of_any_kind(window):
     assert doc.get(("parameters", "n")) == "5[bar]"
     t.table.item(row, 1).setText("6 kPa")
     assert doc.get(("parameters", "n")) == "6[kPa]" and t.table.item(row, 1).text() == "6"
-    pick(at(window, ("parameters",), "n"), "6 none")
+    pick(at(window, ("parameters",), "n"), "6, no unit")
     assert str(doc.get(("parameters", "n"))) == "6"
 
 
@@ -554,3 +554,56 @@ def test_three_numbers_keep_room_beside_a_long_unit(window):
     assert form.editor("velocity").width() > form.editor("k").width() + 10          # its unit is shorter
     assert b.width() >= min(b.sizeHint().width(), 70) and b.geometry().right() == form.findChild(forms.UnitButton, "unit:k").geometry().right()
     form.close()
+
+
+def test_the_column_does_not_get_narrower_than_its_form(app):
+    from concursus.examples import EXAMPLES
+    doc = Document()
+    doc.new(EXAMPLES["pin_fin_3d"]["file"].read_text(encoding="utf-8"))
+    panel, split = forms.FormPanel(doc), QtWidgets.QSplitter()
+    split.setStyleSheet(style.SHEET)
+    split.addWidget(panel)
+    split.addWidget(QtWidgets.QTextEdit())
+    split.resize(900, 500)
+    split.show()
+    settle()
+    split.setSizes([10, 890])
+    settle()
+    assert panel.width() == panel.NARROW
+    doc.select(("physics", 0))
+    settle()
+    assert panel.NARROW < panel.width() <= panel.WIDE and panel.page.width() <= panel.viewport().width()
+    split.close()
+
+
+def test_a_long_number_can_be_read_in_a_narrow_field(window):
+    line_ = forms.ExprEdit()
+    line_.setParent(window[1].page)
+    line_.resize(50, 26)
+    line_.show()
+    other = forms.ExprEdit()
+    other.setParent(window[1].page)
+    other.show()
+    window[1].activateWindow()
+    settle()
+    line_.setFocus()
+    QtTest.QTest.keyClicks(line_, "3.75[cm/s]+1[mm/s]")
+    assert line_.cursorPosition() == 18
+    other.setFocus()
+    settle()
+    assert not line_.hasFocus() and line_.cursorPosition() == 0         # its start is in view
+    tip = QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, QtCore.QPoint(5, 5), line_.mapToGlobal(QtCore.QPoint(5, 5)))
+    QtWidgets.QApplication.sendEvent(line_, tip)
+    assert QtWidgets.QToolTip.text() == "3.75[cm/s]+1[mm/s]"
+    line_.setToolTip("why it is refused")                               # what the field has to say itself is not lost
+    QtWidgets.QApplication.sendEvent(line_, tip)
+    assert QtWidgets.QToolTip.text() == "3.75[cm/s]+1[mm/s]\nwhy it is refused"
+    QtWidgets.QToolTip.hideText()
+
+
+def test_the_list_for_a_parameter_is_short_enough_for_a_small_screen(window):
+    menu = at(window, ("parameters",), "n").choices()
+    assert len([a for a in menu.actions() if not a.isSeparator()]) <= 18
+    kinds = [a.text() for a in menu.actions() if a.menu()]
+    more = next(a.menu() for a in menu.actions() if a.text() == "More")
+    assert kinds[0] == "Length" and "Density" in [a.text() for a in more.actions()] and "Density" not in kinds

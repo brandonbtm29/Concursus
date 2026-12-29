@@ -37,11 +37,13 @@ MATERIAL_PROPS = [
 ]
 
 PARAMETER_UNITS = [     # what a parameter may measure: its name in the list of units, and the SI unit
-    ("Length", "m"), ("Area", "m^2"), ("Volume", "m^3"), ("Time", "s"), ("Mass", "kg"), ("Temperature", "K"), ("Speed", "m/s"),
-    ("Flow rate", "m^3/s"), ("Pressure or stress", "Pa"), ("Force", "N"), ("Density", "kg/m^3"), ("Viscosity", "Pa*s"),
-    ("Diffusivity", "m^2/s"), ("Concentration", "mol/m^3"), ("Rate", "1/s"), ("Power", "W"), ("Heat flux", "W/m^2"),
-    ("Heat source", "W/m^3"), ("Heat transfer coefficient", "W/(m^2*K)"), ("Thermal conductivity", "W/(m*K)"),
-    ("Heat capacity", "J/(kg*K)"), ("Voltage", "V"), ("Current", "A"), ("Frequency", "Hz"), ("Angle", "rad")]
+    ("Length", "m"), ("Time", "s"), ("Temperature", "K"), ("Mass", "kg"), ("Speed", "m/s"), ("Flow rate", "m^3/s"),
+    ("Pressure or stress", "Pa"), ("Concentration", "mol/m^3"), ("Diffusivity", "m^2/s"), ("Rate", "1/s"), ("Power", "W"),
+    ("Heat transfer coefficient", "W/(m^2*K)")]
+MORE_UNITS = [          # the same, one step further down in the list, so that it stays short enough for a small screen
+    ("Area", "m^2"), ("Volume", "m^3"), ("Force", "N"), ("Density", "kg/m^3"), ("Viscosity", "Pa*s"), ("Heat flux", "W/m^2"),
+    ("Heat source", "W/m^3"), ("Thermal conductivity", "W/(m*K)"), ("Heat capacity", "J/(kg*K)"), ("Voltage", "V"),
+    ("Current", "A"), ("Frequency", "Hz"), ("Angle", "rad")]
 
 SECTIONS = {    # kind: (title, what the section is for, the line shown while it is missing, the smallest valid entry)
     "parameters": ("Parameters", "Your own named numbers. Use them in any expression.",
@@ -227,8 +229,17 @@ class ExprEdit(QtWidgets.QLineEdit):
             self.setText(self.text())
             self.setCursorPosition(pos)
 
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if e.reason() not in (Qt.FocusReason.PopupFocusReason, Qt.FocusReason.ActiveWindowFocusReason):
+            self.setCursorPosition(0)                           # a text that is too long shows its start, not its end
+
     def event(self, e):
-        """Undo and Redo first go through what is being typed here, and then through the edits of the model file."""
+        """Undo and Redo first go through what is being typed here, and then through the edits of the model file. A text that is
+        too long for the field is shown whole while the mouse rests on it."""
+        if e.type() == QtCore.QEvent.Type.ToolTip and self.fontMetrics().horizontalAdvance(self.text()) > self.width() - 14:
+            QtWidgets.QToolTip.showText(e.globalPos(), "\n".join(t for t in (self.text(), self.toolTip()) if t), self)
+            return True
         if e.type() == QtCore.QEvent.Type.ShortcutOverride:
             keys = QtGui.QKeySequence.StandardKey
             if (e.matches(keys.Undo) and not self.isUndoAvailable()) or (e.matches(keys.Redo) and not self.isRedoAvailable()):
@@ -331,7 +342,8 @@ class UnitButton(QtWidgets.QToolButton):
     def _add(self, menu, unit, numbers, now, convert):
         text = units.pretty(unit) if unit else self.NONE
         first = "" if self.free else next(iter(units.offered(self.si)), "")
-        a = menu.addAction(f"{', '.join(n for n in numbers if n)} {text}" if any(numbers) else text)
+        value = ", ".join(n for n in numbers if n)
+        a = menu.addAction(text if not value else f"{value} {text}" if unit else f"{value}, no unit")
         a.setCheckable(not convert)
         a.setChecked(not convert and unit == (units.shown(now) or first))
         a.triggered.connect(lambda _=False: self.picked.emit("" if unit == first else unit, convert))
@@ -359,10 +371,12 @@ class UnitButton(QtWidgets.QToolButton):
                     pass
         if self.free:
             menu.addSeparator()
-            for what, unit in PARAMETER_UNITS:
-                sub = menu.addMenu(what)
-                for u in units.offered(unit):
-                    self._add(sub, u, numbers, now, False)
+            for kinds, into in ((PARAMETER_UNITS, menu), (MORE_UNITS, None)):
+                into = into or menu.addMenu("More")
+                for what, unit in kinds:
+                    sub = into.addMenu(what)
+                    for u in units.offered(unit):
+                        self._add(sub, u, numbers, now, False)
         return menu
 
     def open(self):
@@ -1332,13 +1346,14 @@ def settings(document):
 class FormPanel(QtWidgets.QScrollArea):
     """The settings form in the middle column. It shows the node selected in the tree, refreshes when the file
     changes and writes every finished edit into the file text as one Undo step."""
+    NARROW, WIDE = 300, 392                                     # how narrow the column can get: as the form needs, between these
 
     def __init__(self, document, parent=None):
         super().__init__(parent)
         self.document = document
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setMinimumWidth(300)
+        self.setMinimumWidth(self.NARROW)
         self._host = QtWidgets.QWidget()
         self._box = QtWidgets.QVBoxLayout(self._host)
         self._box.setContentsMargins(0, 0, 0, 0)
@@ -1350,6 +1365,13 @@ class FormPanel(QtWidgets.QScrollArea):
         document.changed.connect(self._on_changed)
         document.problems_changed.connect(self._show_problems)
         self.show_node(tuple(getattr(document, "selection", ()) or ()))
+
+    def eventFilter(self, w, e):
+        """The column cannot get narrower than the form in it, which would cut its right edge."""
+        if w is self.widget() and e.type() == QtCore.QEvent.Type.LayoutRequest:
+            need = w.minimumSizeHint().width() + self.verticalScrollBar().sizeHint().width() + 2 * self.frameWidth()
+            self.setMinimumWidth(min(max(need, self.NARROW), self.WIDE))
+        return super().eventFilter(w, e)
 
     # ---- following the document
     def show_node(self, path):
