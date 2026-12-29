@@ -135,11 +135,11 @@ def test_time_bar_steps_and_keeps_one_colour_range(solved):
     w.set_layout("1")
     pane = drawn(w)[0]
     assert w.timebar.isEnabled() and w.timebar.index() == len(r.times) - 1
-    last_text, last_canvas, last_limits = w.timebar.label.text(), pane.canvases[0], limits(pane)
+    last_text, last_figure, last_limits = w.timebar.label.text(), pane.canvases[0].figure, limits(pane)
     w.timebar.first.click()
     drawn(w)
     assert w.index == 0 and w.timebar.label.text() != last_text and "1 of 5" in w.timebar.label.text()
-    assert pane.canvases[0] is not last_canvas
+    assert pane.canvases[0].figure is not last_figure
     assert limits(pane) == pytest.approx(last_limits)               # All times: the same scale at both ends
     w.timebar.next.click()
     assert w.index == 1 and "2 of 5" in w.timebar.label.text()
@@ -147,11 +147,11 @@ def test_time_bar_steps_and_keeps_one_colour_range(solved):
     w._range_picked(1)                                              # This time: the scale follows the picture
     drawn(w)
     assert limits(pane)[1] < last_limits[1] - 1
-    before = pane.canvases[0]
+    before = pane.canvases[0].figure
     w.views_list.setCurrentRow(0)
     w.timebar.last.click()
     w.views_list.setCurrentRow(2)
-    assert drawn(w)[0].canvases[0] is not before
+    assert drawn(w)[0].canvases[0].figure is not before
     w.timebar.first.click()
     w.timebar.toggle()                                              # Play runs to the end and stops there
     assert w.timebar.play.text() == "Pause"
@@ -161,6 +161,105 @@ def test_time_bar_steps_and_keeps_one_colour_range(solved):
         if not w.timebar.timer.isActive():
             break
     assert w.index == len(r.times) - 1 and w.timebar.play.text() == "Play"
+
+
+def test_a_new_time_never_leaves_an_empty_pane(solved):
+    """Each time step used to put a new, empty canvas on screen and to draw the picture a moment later. On a slow
+    screen the maps blinked while a run played. Now the canvas stays, and holds the new picture straight away."""
+    import numpy as np
+    look = lambda canvas: np.asarray(canvas.buffer_rgba()).astype(float)[..., :3]     # noqa: E731
+    w, _ = workspace(solved["moving"])
+    w.set_result(solved["moving_result"])
+    w.show()
+    panes = drawn(w)
+    QtWidgets.QApplication.processEvents()
+    assert len(panes) == 3 and w.index == len(w.result.times) - 1
+    kept = [p.canvases[0] for p in panes]
+    figures, before = [c.figure for c in kept], look(kept[2])
+    w.timebar.first.click()
+    w.redraw_now()                                              # and no turn of the event loop after it
+    assert [p.canvases[0] for p in panes] == kept and all(c.isVisible() for c in kept)
+    now = look(kept[2])
+    assert kept[2].figure is not figures[2] and now.shape == before.shape
+    assert now.std() > 10 and np.abs(now - before).mean() > 1   # a picture, and another one
+    ratio = kept[2].device_pixel_ratio
+    assert np.allclose(kept[2].figure.bbox.size, (kept[2].width() * ratio, kept[2].height() * ratio), atol=1)
+
+    pane, canvas = panes[2], kept[2]                            # the new figure has the zoom, the tools and the pointer
+    pane.tools[0].click()
+    mode = pane._mode
+    assert mode
+    ax = canvas.figure.axes[0]
+    whole = ax.get_xlim()
+    ax.set_xlim(whole[0], sum(whole) / 2)
+    w.timebar.next.click()
+    w.redraw_now()
+    ax = canvas.figure.axes[0]
+    assert pane.canvases[0] is canvas and ax.get_xlim() == pytest.approx((whole[0], sum(whole) / 2))
+    assert pane._mode == mode and pane.navs[0].canvas is canvas and len(pane.navs) == 1
+    heard = []
+    pane.hover.connect(lambda *a: heard.append(a))
+    at = QtCore.QPointF(canvas.width() / 2, canvas.height() / 2)
+    from PySide6 import QtGui
+    none = QtCore.Qt.MouseButton.NoButton
+    QtWidgets.QApplication.sendEvent(canvas, QtGui.QMouseEvent(
+        QtCore.QEvent.Type.MouseMove, at, QtCore.QPointF(canvas.mapToGlobal(at.toPoint())), none, none,
+        QtCore.Qt.KeyboardModifier.NoModifier))
+    assert len(heard) == 1                                      # once: no connection is left from the earlier figures
+    w.close()
+
+
+def test_the_picture_follows_the_screen_and_is_painted_while_it_plays(solved):
+    w, _ = workspace(solved["moving"])
+    w.set_result(solved["moving_result"])
+    w.views_list.setCurrentRow(2)
+    w.set_layout("1")
+    w.show()
+    canvas = drawn(w)[0].canvases[0]
+    QtWidgets.QApplication.processEvents()
+    if not hasattr(canvas, "_set_device_pixel_ratio"):
+        pytest.skip("this Matplotlib has no such call")
+    canvas._set_device_pixel_ratio(2)                           # as when the window is moved to a sharper screen
+    for step in range(3):
+        w.timebar.set_index(step)
+        w.redraw_now()
+        assert tuple(canvas.figure.bbox.size) == pytest.approx((2 * canvas.width(), 2 * canvas.height()), abs=2), step
+
+    class Paints(QtCore.QObject):
+        n = 0
+
+        def eventFilter(self, obj, event):                      # noqa: N802
+            self.n += event.type() == QtCore.QEvent.Type.Paint
+            return False
+
+    paints = Paints()
+    canvas.installEventFilter(paints)
+    w.timebar.timer.start(10 ** 7)                              # playing, but the next moment never comes by itself
+    w.timebar.set_index(3)
+    w.redraw_now()
+    w.timebar.timer.stop()
+    assert w.panes[0].canvases[0] is canvas and paints.n        # painted without a turn of the event loop
+    w.close()
+
+
+def test_a_picture_that_cannot_be_drawn_says_so_at_every_time(solved):
+    """Matplotlib finds a fault in the mathematics of a title only while it draws. The pane went blank."""
+    w, _ = workspace(solved["moving"])
+    w.set_result(solved["moving_result"])
+    w.views_list.setCurrentRow(2)
+    w.set_layout("1")
+    w.show()
+    pane = drawn(w)[0]
+    w._set_key(w._selected(), "title", r"Oven at 60 $\frac{a}$")
+    for step in range(4):
+        w.timebar.set_index(step)
+        w.redraw_now()
+        assert not pane.canvases and "cannot be drawn" in pane.message.text(), step
+        QtWidgets.QApplication.processEvents()
+    w._set_key(w._selected(), "title", "Oven at 60 C")
+    w.timebar.set_index(0)
+    assert drawn(w) == [pane] and pane.canvases[0].figure.axes[0].get_title() == "Oven at 60 C"
+    w.close()
 
 
 def test_keeping_a_view_writes_the_model_file(solved):

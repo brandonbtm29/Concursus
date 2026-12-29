@@ -97,6 +97,10 @@ plots:
 | `surface` | the outside of a 3D model |
 | `geometry` | the shape with its names |
 
+`levels` asks for about that many contour lines, at round numbers. A field that is the same everywhere gets none. Where a large
+part of the picture rests at a round number, such as a plate that is still at 25 degC, the line at that number is left out in
+that part, because it would only follow the last digits of the solver.
+
 Leave out `kind` and the program picks one that fits the model. From a saved result:
 
 ```sh
