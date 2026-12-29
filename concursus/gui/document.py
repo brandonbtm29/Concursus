@@ -60,12 +60,17 @@ class _Edit(QtGui.QUndoCommand):
     def __init__(self, doc, old, new, label):
         super().__init__(label)
         self.doc, self.old, self.new = doc, old, new
+        self.before, self.after = doc.selection, None           # what was selected on either side of it
 
     def redo(self):
         self.doc._show(self.new)
+        if self.after is not None:
+            self.doc._still(self.after)
 
     def undo(self):
+        self.after = self.doc.selection
         self.doc._show(self.old)
+        self.doc._still(self.before)
 
 
 class Document(QtCore.QObject):
@@ -233,6 +238,11 @@ class Document(QtCore.QObject):
         if path != self.selection:
             self.selection, self.last_edit = path, None
             self.selected.emit(path)
+
+    def _still(self, other):
+        """After Undo or Redo: when what is selected is gone, as after a new name, select ``other`` or what is nearest."""
+        if self.node(self.selection) is None:
+            self.select(other if self.node(other) is not None else self.nearest(other))
 
     def nearest(self, path):
         """Path of the deepest tree node that holds this path."""

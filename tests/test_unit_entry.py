@@ -67,7 +67,7 @@ def test_what_a_typed_text_means(text, si, beside, means):
     (["25[mm]"], "m", (["25"], "mm")), (["0.025"], "m", (["0.025"], "")), ([""], "m", ([""], "")),
     (["5[mm/s]", "0"], "m/s", (["5", "0"], "mm/s")), (["0", "0"], "m/s", (["0", "0"], "")),
     (["5[mm]", "5[cm]"], "m", None), (["5[mm]", "5"], "m", None), (["25[kg]"], "m", None), (["W/2"], "m", None),
-    (["20[degC]", "0"], "K", None), (["(1)+(2)"], "m", None), (["(1+2)[mm]"], "m", (["1+2"], "mm")),
+    (["20[degC]", "0"], "K", None), (["(1)+(2)"], "m", (["(1)+(2)"], "")), (["(1+2)[mm]"], "m", (["1+2"], "mm")),
     (["2[mg/L]"], "mol/m3", (["2"], "mg/L")), (["2[cm/s]", "0[mm/s]"], "m/s", (["2", "0"], "cm/s")),
     (["20[degC]", "0[K]"], "K", None), (["0[mm]", "0"], "m", (["0", "0"], "mm")), (["5[mm]", "0[kg]"], "m", None),
 ])
@@ -81,6 +81,8 @@ def test_the_number_and_the_unit_shown_for_a_text(texts, si, shown):
     (["20"], "K", "degC", "", True, ["293.15"]), (["293.15"], "K", "", "degC", True, ["20[degC]"]),
     (["5", "0"], "m/s", "mm/s", "cm/s", True, ["0.5[cm/s]", "0"]), (["5[mm]", "5[cm]"], "m", "", "mm", False, ["5[mm]", "5[mm]"]),
     (["25[kg]"], "m", "", "mm", False, ["25[mm]"]), (["W/2"], "m", "", "mm", False, None),
+    (["2*4"], "kg/m3", "", "g/cm^3", False, ["(2*4)[g/cm^3]"]), (["25*2"], "m", "", "cm", True, ["5000[cm]"]),
+    (["12"], "m", "kg", "cm", True, ["12[cm]"]),
 ])
 def test_picking_a_unit_keeps_the_number_and_converting_keeps_the_size(texts, si, beside, to, convert, become):
     assert entry.repick(texts, si, beside, to, convert) == become
@@ -99,6 +101,14 @@ def test_a_unit_after_a_list_stands_for_all_of_it(texts, beside, means):
 def test_the_values_of_a_sweep_come_apart_and_together(text):
     ends, build = entry.swept(text)
     assert build(ends) == text
+
+
+@pytest.mark.parametrize("text, by_hand, ends", [
+    ("5:15:5 mm", True, ["5[mm]", "15[mm]"]), ("5:15:5[mm]", True, ["5[mm]", "15[mm]"]), ("log:1:100:3 mm", True, ["1[mm]", "100[mm]"]),
+    ("5:15:5", True, ["5", "15"]), ("5 cm:15:5 mm", True, ["5 cm", "15"]), ("5:15:5 mm", False, ["5", "15"]),
+])
+def test_a_unit_after_the_count_of_a_range_is_for_its_ends(text, by_hand, ends):
+    assert entry.swept(text, by_hand)[0] == ends
 
 
 def test_every_unit_offered_can_be_picked_and_converted_back():
@@ -238,7 +248,7 @@ def test_a_unit_that_does_not_fit_is_shown_as_it_is_and_marked(window):
     doc, panel = window
     b = at(window, TOP, "q")
     assert line(window, "q").text() == "25[kg]" and b.text() == "W/m\u00b2 \u25be"
-    pick(b, "W/cm\u00b2")                                       # nothing sensible to convert: the number is kept
+    pick(b, "25 W/cm\u00b2")                                    # nothing sensible to convert: the number is kept
     assert doc.get((*TOP, "q")) == "25[W/cm^2]"
 
 
@@ -692,3 +702,377 @@ def test_the_list_for_a_parameter_is_short_enough_for_a_small_screen(window):
     kinds = [a.text() for a in menu.actions() if a.menu()]
     more = next(a.menu() for a in menu.actions() if a.text() == "More")
     assert kinds[0] == "Length" and "Density" in [a.text() for a in more.actions()] and "Density" not in kinds
+
+
+# ---- found by trying the window with a mouse and a keyboard
+H, W = ("geometry", "params", "H"), ("geometry", "params", "W")
+
+
+def key(name, *more):
+    """Press a key where the cursor is."""
+    QtTest.QTest.keyClick(QtWidgets.QApplication.focusWidget(), getattr(Qt.Key, f"Key_{name}"), *more)
+    settle()
+
+
+def type_(text):
+    QtTest.QTest.keyClicks(QtWidgets.QApplication.focusWidget(), text)
+    settle()
+
+
+def test_a_number_typed_after_a_refused_one_reaches_the_file(window):
+    """The form was built again under the cursor, and the unit buttons that went away took the keyboard from the field."""
+    doc = window[0]
+    undo, _ = undo_keys(window)
+    at(window, ("geometry",), "H")
+    click(line(window, "H"))
+    enter(line(window, "H"), "25 kg")
+    settle()
+    assert line(window, "H").hasFocus()
+    write(line(window, "H"), "12 mm")
+    click(line(window, "W"))
+    assert doc.get(H) == "12[mm]"
+    click(line(window, "H"))
+    enter(line(window, "H"), "25 kg")
+    settle()
+    undo(line(window, "H"))
+    assert doc.get(H) == "12[mm]" and line(window, "H").hasFocus()
+    line(window, "H").selectAll()
+    type_("14")
+    key("Return")
+    assert doc.get(H) == "14[mm]"
+
+
+def test_a_number_typed_in_a_field_found_by_name_reaches_the_file(window):
+    doc = window[0]
+    at(window, ("mesh",), "h")
+    click(line(window, "h"))
+    at(window, ("geometry",), "H")
+    line(window, "H").setFocus()
+    settle()
+    line(window, "H").selectAll()
+    type_("14")
+    click(line(window, "W"))
+    assert doc.get(H) == "14[mm]"
+
+
+def test_tab_visits_fields_that_were_left_before(window):
+    at(window, ("geometry",), "H")
+    click(line(window, "H"))
+    click(line(window, "W"))
+    seen = []
+    for back in (False, False, True, True):
+        key("Backtab" if back else "Tab")
+        seen.append(QtWidgets.QApplication.focusWidget().objectName())
+    assert seen[0] == "field:H" and seen[2:] == ["field:H", "field:W"]
+
+
+def test_the_unit_of_another_field_opens_its_list_and_stores_the_number(window):
+    doc = window[0]
+    b = at(window, ("geometry",), "H")
+    write(line(window, "W"), "33 mm")
+    menu = click(b)
+    assert menu is not None and doc.get(W) == "33[mm]" and "10 cm" in listed(menu)
+    menu.close()
+    for wrong in ("25 kg", "0"):                                # the shape cannot be built, so the form is made again meanwhile
+        b = at(window, ("geometry",), "H")
+        write(line(window, "W"), wrong)
+        menu = click(b)
+        assert menu is not None and "10 cm" in listed(menu), wrong
+        menu.close()
+
+
+def test_the_unit_button_closes_its_list(window):
+    b = at(window, ("geometry",), "H")
+    menu = click(b)
+    assert menu is not None
+    QtTest.QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.mapFromGlobal(b.mapToGlobal(b.rect().center())))
+    settle()
+    assert QtWidgets.QApplication.activePopupWidget() is None
+
+
+def test_a_formula_has_no_list_of_units(window):
+    """A unit picked beside a formula was forgotten without a word, and Undo then brought back 10 beside m."""
+    doc = window[0]
+    undo, _ = undo_keys(window)
+    b = at(window, ("geometry",), "H")
+    write(line(window, "H"), "W_plate/2")
+    menu = click(b)
+    assert [a.isEnabled() for a in menu.actions()] == [False] and "2[mm]*n" in menu.actions()[0].text()
+    key_ = QtTest.QTest.keyClick
+    key_(menu, Qt.Key.Key_Escape)
+    settle()
+    assert line(window, "H").hasFocus() and line(window, "H").text() == "W_plate/2"
+    key("Return")
+    assert doc.get(H) == "W_plate/2"
+    undo(line(window, "H"))
+    b = at(window, ("geometry",), "H")
+    assert (doc.get(H), line(window, "H").text(), b.text()) == ("10[mm]", "10", "mm \u25be")
+    line(window, "H").setFocus()
+    key("Return")
+    assert doc.get(H) == "10[mm]"
+
+
+@pytest.mark.parametrize("typed", ["", "12"])
+def test_a_unit_picked_beside_a_wrong_one_is_kept(window, typed):
+    """The field wrote the old unit back when it was left."""
+    doc = window[0]
+    doc.set(H, "25[kg]")
+    b = at(window, ("geometry",), "H")
+    click(line(window, "H"))
+    if typed:
+        write(line(window, "H"), typed)
+    steps = doc.undo_stack.count()
+    choose(click(b), f"{typed or 25} cm")
+    click(line(window, "W"))
+    assert doc.get(H) == f"{typed or 25}[cm]" and doc.undo_stack.count() == steps + 1
+
+
+def test_a_sum_takes_the_unit_picked_for_it(window):
+    doc = window[0]
+    doc.set(H, 0.01)
+    b = at(window, ("geometry",), "H")
+    write(line(window, "H"), "25*2")
+    choose(click(b), "25*2 cm")
+    assert doc.get(H) == "(25*2)[cm]" and line(window, "H").text() == "25*2" and b.isEnabled()
+    write(line(window, "H"), "3*2")
+    menu = click(b)
+    choose(menu, "3*2 mm")
+    assert doc.get(H) == "(3*2)[mm]"
+
+
+def test_a_unit_picked_beside_a_cleared_diffusivity_keeps_it(window):
+    doc = window[0]
+    b = at(window, ("physics", 1), "B")
+    t = window[1].page.findChild(forms.SpeciesEdit).table
+    open_cell(t, 1, "")
+    menu = click(b)
+    assert "mm\u00b2/s" in listed(menu)                          # the list has no number either
+    choose(menu, "mm\u00b2/s")
+    assert doc.get(("physics", 1, "species", "B", "D")) == "2e-5[cm^2/s]" and t.table.item(1, 1).text() == "2e-5"
+
+
+def test_redo_waits_while_a_number_is_typed(window):
+    """It put another unit beside the number being typed."""
+    doc = window[0]
+    undo, redo = undo_keys(window)
+    at(window, ("geometry",), "H")
+    enter(line(window, "H"), "3 cm")
+    undo(line(window, "H"))
+    line(window, "H").selectAll()
+    type_("7")
+    redo(line(window, "H"))
+    assert doc.get(H) == "10[mm]" and line(window, "H").text() == "7"
+    key("Return")
+    assert doc.get(H) == "7[mm]"
+
+
+def test_a_step_of_the_file_leaves_a_number_being_typed_its_unit(window):
+    """Undo in the menu bar of a Mac does not go through the field."""
+    doc = window[0]
+    b = at(window, ("geometry",), "H")
+    enter(line(window, "H"), "3 cm")
+    write(line(window, "H"), "7")
+    doc.undo_stack.undo()
+    settle()
+    assert (line(window, "H").text(), b.text()) == ("7", "cm \u25be")
+    key("Return")
+    assert doc.get(H) == "7[cm]"
+    b = at(window, ("parameters",), "W_plate")
+    t = table(window, "parameters")
+    QtTest.QTest.keyClick(open_cell(t, 0, "5 cm"), Qt.Key.Key_Return)
+    settle()
+    open_cell(t, 0, "6")
+    doc.undo_stack.undo()
+    settle()
+    assert (t._editor().text(), t.unit("W_plate")) == ("6", "cm")
+    key("Return")
+    assert doc.get(("parameters", "W_plate")) == "6[cm]"
+
+
+def test_undo_takes_back_a_number_that_was_refused_and_nothing_else(window):
+    doc = window[0]
+    undo, _ = undo_keys(window)
+    doc.set(("mesh", "h"), "3[mm]")
+    window[0].select(())
+    settle()
+    field = line(window, "order")
+    was, steps = field.text(), doc.undo_stack.index()
+    enter(field, "2.5")
+    settle()
+    assert "whole number" in window[1].page.findChild(QtWidgets.QLabel, "problem:order").text()
+    undo(field)
+    assert field.text() == was and doc.undo_stack.index() == steps and doc.get(("mesh", "h")) == "3[mm]"
+    assert not window[1].page.findChild(QtWidgets.QLabel, "problem:order").text()
+
+
+def test_a_swept_temperature_step_is_not_offered_in_degrees(window):
+    doc = window[0]
+    doc.new("""geometry: {template: rectangle, params: {W: "10[mm]", H: "10[mm]"}}
+physics:
+- {type: solid, E: "1[GPa]", nu: 0.3, relax_g: [0.3], relax_tau: ["5[s]"], shift: wlf, C1: 17.4, C2: "51.6[K]", T_shift: "100[degC]"}
+sweeps:
+  s1: {parameters: {physics.0.C2: "40:60:3", physics.0.T_shift: "90:110:3"}}
+""")
+    assert listed(at(window, ("sweeps", "s1"), "physics.0.C2").choices()) == ["40, 60 K"]
+    assert "90, 110 \u00b0C" in listed(at(window, ("sweeps", "s1"), "physics.0.T_shift").choices())
+    b = at(window, ("physics", 0), "C2")
+    assert "as in 5 K." in b.toolTip()
+    doc.set(("physics", 0, "C2"), "51.6[kg]")
+    assert at(window, ("physics", 0), "C2").toolTip().endswith("Pick one for WLF: C2.")
+
+
+def test_a_formula_typed_in_a_cell_is_not_thrown_away(window):
+    doc = window[0]
+    b = at(window, ("parameters",), "W_plate")
+    t = table(window, "parameters")
+    open_cell(t, 0, "n*10[mm]")
+    menu = click(b)
+    assert [a.isEnabled() for a in menu.actions()] == [False]
+    menu.close()
+    settle()
+    assert t._editor().text() == "n*10[mm]"
+    b.picked.emit("cm", False)                                  # should a unit come through all the same
+    settle()
+    assert doc.get(("parameters", "W_plate")) == "n*10[mm]"
+    b = at(window, ("parameters",), "n")
+    open_cell(t, 2, "2*4")
+    choose(click(b), "2*4, no unit")
+    assert doc.get(("parameters", "n")) == "2*4" and at(window, ("parameters",), "n").text() == "none \u25be"
+
+
+def test_the_list_beside_a_sweep_has_the_numbers_being_typed(window):
+    doc = window[0]
+    b = at(window, ("sweeps", "s1"), "W_plate")
+    t = table(window, "sweep")
+    where = ("sweeps", "s1", "parameters", "W_plate")
+    open_cell(t, 0, "1, 2, 3")
+    choose(click(b), "1, 2, 3 cm")
+    assert doc.get(where) == "1[cm], 2[cm], 3[cm]"
+    QtTest.QTest.keyClick(open_cell(t, 0, "5:15:5 mm"), Qt.Key.Key_Return)
+    settle()
+    assert doc.get(where) == "5[mm]:15[mm]:5" and t.table.item(0, 1).text() == "5:15:5" and t.unit("W_plate") == "mm"
+    QtTest.QTest.keyClick(open_cell(t, 0, "5:15:4"), Qt.Key.Key_Return)
+    settle()
+    assert doc.get(where) == "5[mm]:15[mm]:4"
+
+
+def test_a_table_stays_whole_in_the_narrowest_column(window):
+    doc, panel = window
+    doc.set(("parameters", "n"), "3[mol/(cm^2*min)]")
+    b = at(window, ("parameters",), "n")
+    panel.resize(panel.minimumWidth(), 800)
+    settle()
+    t = table(window, "parameters").table
+    assert t.viewport().width() >= sum(t.columnWidth(c) for c in range(t.columnCount())) and t.horizontalScrollBar().maximum() == 0
+    assert t.columnWidth(1) >= 60 and b.width() >= min(b.sizeHint().width(), b.NARROW)
+
+
+def test_tab_goes_on_from_a_new_name(window):
+    doc = window[0]
+    at(window, ("parameters",), "n")
+    t = table(window, "parameters")
+    t.add_button.click()
+    settle()
+    type_("gap")
+    key("Tab")
+    assert (t.table.currentRow(), t.table.currentColumn()) == (4, 1)
+    t._editor().selectAll()
+    type_("5")
+    key("Return")
+    assert str(doc.get(("parameters", "gap"))) == "5" and list(doc.get(("parameters",)))[-1] == "gap"
+
+
+def test_a_check_of_the_model_leaves_an_open_cell_alone(window):
+    """A check marks the rows that have a fault. That put the old text back in the cell, and the first letters were lost."""
+    doc = window[0]
+    at(window, ("parameters",), "n")
+    t = table(window, "parameters")
+    doc.set(("parameters", "area"), "W_plate*q")
+    t.add_button.click()
+    settle()
+    type_("thick")
+    doc.validate_now()
+    settle()
+    type_("ness")
+    key("Return")
+    assert "thickness" in doc.get(("parameters",))
+
+
+def test_undo_in_an_open_cell_goes_on_to_the_file(window):
+    doc = window[0]
+    undo, _ = undo_keys(window)
+    at(window, ("parameters",), "W_plate")
+    t = table(window, "parameters")
+    QtTest.QTest.keyClick(open_cell(t, 0, "50"), Qt.Key.Key_Return)
+    settle()
+    t.table.editItem(t.table.item(0, 1))
+    settle()
+    undo(t._editor())
+    assert doc.get(("parameters", "W_plate")) == "40[mm]"
+
+
+def test_a_parameter_can_be_converted_to_the_units_in_its_own_list(window):
+    window[0].set(("parameters", "n"), "3[GHz]")
+    menu = at(window, ("parameters",), "n").choices()
+    convert = next(a.menu() for a in menu.actions() if a.menu() and a.text().startswith("Convert"))
+    assert "3000 MHz" in [a.text() for a in convert.actions()] and any(a.text().endswith(" Hz") for a in convert.actions())
+
+
+def test_a_number_after_tab_replaces_the_old_one(window):
+    """After a refused number the form was built again, and the text under the cursor was no longer selected."""
+    doc = window[0]
+    at(window, ("geometry",), "W")
+    click(line(window, "W"))
+    write(line(window, "W"), "25 kg")
+    key("Tab")
+    type_("12")
+    key("Return")
+    assert doc.get(H) == "12[mm]"
+
+
+def test_a_long_problem_does_not_make_the_form_wider(window):
+    doc, panel = window
+    at(window, ("geometry",), "H")
+    before = panel.page.minimumSizeHint().width()
+    enter(line(window, "H"), "W_plate*1.5+n*2.5[mm]+W_plate*3.5+W_plate*4.5+n*7[mm]*")
+    doc.validate_now()
+    settle()
+    assert panel.page.findChild(QtWidgets.QLabel, "problem:H").text() and panel.page.minimumSizeHint().width() <= before
+
+
+def test_a_form_opens_no_windows_of_its_own(window, app):
+    class Watch(QtCore.QObject):
+        seen = []
+
+        def eventFilter(self, w, e):
+            if e.type() == QtCore.QEvent.Type.Show and isinstance(w, QtWidgets.QLabel) and w.isWindow():
+                self.seen.append(w.text())
+            return False
+    watch = Watch()
+    app.installEventFilter(watch)
+    try:
+        for path in (("geometry",), ("physics", 0), ("mesh",), ("study",)):
+            window[0].select(path)
+            settle()
+    finally:
+        app.removeEventFilter(watch)
+    assert not watch.seen
+
+
+def test_help_stays_with_a_text_that_is_cut_short(window):
+    window[0].set(("physics", 0, "velocity"), ["123.456789012345[mm/s]", "0"])
+    at(window, ("physics", 0), "velocity")
+    editor = window[1].page.findChild(forms.VectorEdit)
+    editor.setToolTip("what this is for")
+    first = editor.lines()[0]
+    first.resize(50, 26)
+
+    def tip(w):
+        here = QtCore.QPoint(5, 5)
+        QtWidgets.QApplication.sendEvent(w, QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, here, w.mapToGlobal(here)))
+        return QtWidgets.QToolTip.text()
+    assert tip(first) == "123.456789012345\nwhat this is for"
+    first.put("")
+    first.setPlaceholderText("0.123456789012345")
+    assert tip(first) == "0.123456789012345\nwhat this is for"
+    QtWidgets.QToolTip.hideText()

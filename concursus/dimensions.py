@@ -591,7 +591,8 @@ def check(spec, model=None, under=None):
         found = list(reader.faults)
         if isinstance(unit, tuple):                         # a value that takes the place of another one
             if listed is None:
-                listed = {".".join(map(str, p)): u for p, _, u, _, _ in settings(spec, model) if not isinstance(u, tuple)}
+                listed = {".".join(map(str, p)): (u, h == "difference") for p, _, u, _, h in settings(spec, model)
+                          if not isinstance(u, tuple)}
             hits = _in_place_of(unit[1], m, names, listed)
             if hits is None and m.unit:
                 stand_in.setdefault(path[:-1] if path[0] == "sweeps" else path[:-2], path)
@@ -652,8 +653,8 @@ def _in_place_of(name, m, names, listed):
             m = replace(m, zero=None)
     elif name in names.of_shape:
         unit = names.of_shape[name]
-    elif listed.get(name) is not None:
-        unit = listed[name]
+    elif listed.get(name, (None,))[0] is not None:
+        unit, difference = listed[name]
     else:
         return None
     hit = compare(m, unit, difference, name, want)
@@ -670,6 +671,13 @@ def unit_of(spec, name):
     if name in names.of_shape:
         return names.of_shape[name]
     return next((u for p, _, u, _, _ in settings(spec) if not isinstance(u, tuple) and ".".join(map(str, p)) == name), None)
+
+
+def is_difference(spec, name):
+    """Whether the setting that a sweep replaces is a difference between two temperatures, which cannot be in degrees that
+    count from a zero."""
+    return any(how == "difference" and not isinstance(u, tuple) and ".".join(map(str, p)) == name
+               for p, _, u, _, how in settings(spec))
 
 
 def _put_in_place(spec, model, groups):

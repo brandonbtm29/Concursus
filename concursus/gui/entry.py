@@ -26,11 +26,22 @@ def _closed(text):
     return False
 
 
+def _sum(text):
+    """Whether a text is arithmetic with plain numbers that comes to a number, such as 2*25."""
+    if not re.fullmatch(_SUM, text) or re.search("[eE]", re.sub(r"(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+", "", text)):
+        return False                                            # an e by itself is a name
+    try:
+        value(text)
+        return True
+    except (ExprError, ArithmeticError, ValueError, KeyError, TypeError):           # (-2)^0.5 is no real number
+        return False
+
+
 def split(text):
     """The number and the unit of a single quantity: ('25', 'mm') for 25[mm], ('2*25', 'mm') for (2*25)[mm] and ('25', '')
-    for a plain number. None for anything else, such as a name or a formula."""
+    for a plain number or a sum of them. None for anything else, such as a name or a formula."""
     t = str(text).strip()
-    if re.fullmatch(NUMBER, t):
+    if re.fullmatch(NUMBER, t) or _sum(t):
         return t, ""
     m = re.fullmatch(rf"({NUMBER}|\({_SUM}\))\s*\[([^\[\]]+)\]", t)
     if not m:
@@ -73,13 +84,7 @@ def typed(text, si=None, unit=""):
             word = _DEGREES.get(word, word)
         if re.fullmatch(r"[A-Za-z_]+", word) or units.dimension(word) is not None:
             return f"{m.group(1)}[{units.shown(word)}]"
-    if unit and (q or re.fullmatch(_SUM, t)):
-        try:
-            value(t)
-            return join(t, unit)
-        except (ExprError, ArithmeticError, ValueError, KeyError, TypeError):       # (-2)^0.5 is no real number
-            return t
-    return t
+    return join(t, unit) if unit and q else t
 
 
 def typed_together(texts, si=None, unit=""):
@@ -146,25 +151,37 @@ def convertible(unit, to):
     return a is not None and b is not None and a[:-1] == b[:-1] and a[-1] == b[-1]
 
 
-def repick(texts, si, unit, to, convert):
-    """What the texts of a field become when the unit ``to`` is picked for them; ``unit`` stood beside them until now.
-    None when one of them is a formula. Quantities in different units, or in one that does not fit, keep their numbers."""
+def standing(texts, si, unit):
+    """The numbers of the texts in a field and the unit they stand in; ``unit`` is the one beside them. The unit is None for
+    quantities in different units, or in one that does not fit. None when one of the texts is a formula."""
     now = typed_together(texts, si, unit)
     parts = [split(t) if t else ("", "") for t in now]
     if None in parts:
         return None
-    got = shared(now, si)
-    numbers = change(got[0], got[1] or si or "", to or si or "", True) if convert and got else [n for n, _ in parts]
-    return together(numbers, to)
+    return shared(now, si) or ([n for n, _ in parts], None)
 
 
-def swept(text):
-    """The quantities in the values of a sweep and what puts them back: '1[mm]:5[mm]:9' holds the first two."""
+def repick(texts, si, unit, to, convert):
+    """What the texts of a field become when the unit ``to`` is picked for them; ``unit`` stood beside them until now.
+    None when one of them is a formula. Quantities in different units, or in one that does not fit, keep their numbers."""
+    got = standing(texts, si, unit)
+    if got is None:
+        return None
+    numbers, now = got
+    return together(change(numbers, now or si or "", to or si or "", convert and now is not None), to)
+
+
+def swept(text, by_hand=False):
+    """The quantities in the values of a sweep and what puts them back: '1[mm]:5[mm]:9' holds the first two. ``by_hand`` is
+    for a text just typed, in which a unit at the end is for the whole range: 5:15:5 mm."""
     t = str(text).strip()
     if ":" in t:
         parts = t.split(":")
         log = parts[0].strip() == "log"
         ends = parts[1:3] if log else parts[:2]
         rest = parts[3:] if log else parts[2:]
+        last = split(typed(rest[-1])) if by_hand and rest else None
+        if last and last[1] and len(ends) == 2 and all((split(e) or ("", "?"))[1] == "" for e in ends):
+            ends, rest = [join(e.strip(), last[1]) for e in ends], [*rest[:-1], last[0]]
         return ends, lambda new: ":".join([*(["log"] if log else []), *new, *(r.strip() for r in rest)])
     return t.split(","), lambda new: ", ".join(n.strip() for n in new)

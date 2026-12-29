@@ -32,8 +32,8 @@ part left at its defaults. Red and orange dots have a problem or a warning. Righ
 parameter, a material, a physics module, a boundary condition, a study step, an output, a view or a sweep.
 
 **The form** in the middle shows the settings of whatever is selected in the tree. Every field takes a number, a formula or
-a parameter name. A change goes into the file at once and is one step of Undo. Rest the mouse on a field whose text is cut off to
-read all of it.
+a parameter name. A change goes into the file at once and is one step of Undo. Save, Check and Run also take a number that
+is still being typed. Rest the mouse on a field whose text is cut off to read all of it.
 
 **Units** stand beside the number. A new field starts in SI units. There are two ways to use another one:
 

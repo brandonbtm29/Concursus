@@ -426,3 +426,17 @@ def test_the_check_is_quick():
     for _ in range(10):
         dimensions.check(spec, model)
     assert time.perf_counter() - t < 1
+
+
+def test_a_sweep_over_a_temperature_step_does_not_count_from_absolute_zero():
+    """It ran at 313 K in place of 40 K, while the same value was refused beside the setting itself."""
+    spec = {"geometry": {"template": "rectangle", "params": {"W": "10[mm]", "H": "10[mm]"}},
+            "physics": [{"type": "solid", "E": "1[GPa]", "nu": 0.3, "relax_g": [0.3], "relax_tau": ["5[s]"], "shift": "wlf",
+                         "C1": 17.4, "C2": "51.6[K]", "T_shift": "100[degC]"}]}
+    assert dimensions.is_difference(spec, "physics.0.C2") and not dimensions.is_difference(spec, "physics.0.T_shift")
+
+    def swept(name, values):
+        return [f for f in faults({**spec, "sweeps": {"s1": {"parameters": {name: values}}}}) if f[0] == "error"]
+    assert swept("physics.0.C2", "40[degC]:60[degC]:3") and swept("physics.0.C2", "40[degC], 60[degC]")
+    assert not swept("physics.0.C2", "40[K]:60[K]:3") and not swept("physics.0.C2", "40:60:3")
+    assert not swept("physics.0.T_shift", "90[degC]:110[degC]:3")

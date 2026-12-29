@@ -202,9 +202,12 @@ class Window(QtWidgets.QMainWindow):
         files.addAction("Save as...", self.save_as, QtGui.QKeySequence("Ctrl+Shift+S"))
         files.addSeparator()
         self.a_undo = self.document.undo_stack.createUndoAction(self, "Undo")
-        self.a_undo.setShortcut(QtGui.QKeySequence.StandardKey.Undo)
         self.a_redo = self.document.undo_stack.createRedoAction(self, "Redo")
-        self.a_redo.setShortcut(QtGui.QKeySequence.StandardKey.Redo)
+        for action, keys, slot in ((self.a_undo, QtGui.QKeySequence.StandardKey.Undo, self.undo),
+                                   (self.a_redo, QtGui.QKeySequence.StandardKey.Redo, self.redo)):
+            action.setShortcuts(keys)
+            action.triggered.disconnect()
+            action.triggered.connect(slot)
         files.addActions([self.a_undo, self.a_redo])
         files.addSeparator()
         files.addAction("Add the app icon", self.add_icon)
@@ -398,8 +401,26 @@ class Window(QtWidgets.QMainWindow):
         self.results.refresh_runs()
         self.statusBar().showMessage(f"Opened {p}", 5000)
 
-    def save_file(self):
+    def undo(self):
+        """One step back: first in what is being typed, then in the model file."""
+        line = QtWidgets.QApplication.focusWidget()
+        if isinstance(line, QtWidgets.QLineEdit) and line.isUndoAvailable():
+            return line.undo()
+        self.document.undo_stack.undo()
+
+    def redo(self):
+        line = QtWidgets.QApplication.focusWidget()
+        if isinstance(line, QtWidgets.QLineEdit) and (line.isRedoAvailable() or line.isModified()):
+            return line.redo()
+        self.document.undo_stack.redo()
+
+    def _flush(self):
+        """What is still being typed belongs to the model."""
+        self.form.flush()
         self.text.flush()
+
+    def save_file(self):
+        self._flush()
         if self.document.path is None:
             return self.save_as()
         try:
@@ -411,7 +432,7 @@ class Window(QtWidgets.QMainWindow):
         return True
 
     def save_as(self):
-        self.text.flush()
+        self._flush()
         start = str(Path(self._folder()) / getattr(self, "_suggested", "model.yaml"))
         f, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save the model as", start, FILES)
         if not f:
@@ -430,6 +451,7 @@ class Window(QtWidgets.QMainWindow):
         return QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.DocumentsLocation)
 
     def _may_leave(self):
+        self._flush()
         if not self.document.dirty or not self.isVisible():
             return True
         B = QtWidgets.QMessageBox.StandardButton
@@ -439,7 +461,7 @@ class Window(QtWidgets.QMainWindow):
 
     # ---- checking and running
     def check(self):
-        self.text.flush()
+        self._flush()
         self.document.validate_now()
         errors, warnings = self.problems.counts()
         self.dock.show_tab("problems")
@@ -455,7 +477,7 @@ class Window(QtWidgets.QMainWindow):
         if self.runner.running():
             self.statusBar().showMessage("A run is going on. Stop it first or wait for it.", 5000)
             return False
-        self.text.flush()
+        self._flush()
         self.document.validate_now()
         if self.problems.counts()[0]:
             self.dock.show_tab("problems")

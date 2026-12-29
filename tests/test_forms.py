@@ -467,3 +467,17 @@ def test_a_file_that_cannot_be_read_shows_a_note_and_comes_back():
     assert any("cannot be read" in w.text() for w in panel.page.findChildren(QtWidgets.QLabel))
     doc.set_text(good)
     assert panel.kind == "mesh" and child(panel, QtWidgets.QPushButton, "button:add").text() == "Add to the model"
+
+
+def test_undo_of_a_new_name_goes_back_to_the_old_one():
+    """The form of the new name stayed, and the next edit in it added a second, broken entry."""
+    doc, panel = opened("heat_sink")
+    path = ("outputs", next(iter(doc.get(("outputs",)))))
+    before = doc.text
+    doc.select(path)
+    typed(form(panel, "name").editor("name"), "renamed")
+    assert doc.selection == ("outputs", "renamed") and doc.get(doc.selection)
+    doc.undo_stack.undo()
+    assert doc.text == before and doc.selection == path
+    doc.undo_stack.redo()
+    assert doc.selection == ("outputs", "renamed") and doc.get(doc.selection)
