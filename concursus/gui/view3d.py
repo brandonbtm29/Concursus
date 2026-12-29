@@ -33,6 +33,8 @@ VIEWS = {"iso": (_ISO, (0, 0, 1)), "+x": ((1, 0, 0), (0, 0, 1)), "-x": ((-1, 0, 
          "+y": ((0, 1, 0), (0, 0, 1)), "-y": ((0, -1, 0), (0, 0, 1)), "+z": ((0, 0, 1), (0, 1, 0)),
          "-z": ((0, 0, -1), (0, 1, 0))}
 SCREENS = ("", "xcb", "cocoa", "windows")           # Qt platforms that can host the 3D widget
+WIDE = 30.0                                         # degrees the eye takes in when a shape is fitted, as VTK has it
+TURN, ZOOM = 15.0, 1.25                             # one press of a button turns by so many degrees, zooms by this factor
 INSTALL = "Install it with pip install concursus[gui3d]."
 
 _missing = None
@@ -329,6 +331,7 @@ class _Scene:
 
     def fit(self):
         """Bring the whole picture into the window, with a little air around it."""
+        self.p.camera.view_angle = WIDE
         self.p.reset_camera()
         cam, (w, h) = self.p.camera, self.p.window_size
         if w < 1 or h < 1:
@@ -340,6 +343,56 @@ class _Scene:
             cam.position = tuple(np.array(cam.focal_point) + (np.array(cam.position) - cam.focal_point) * room)
             self.p.renderer.ResetCameraClippingRange()
         self.p.render()
+
+    def turn(self, left=0.0, up=0.0):
+        """Turn the shape by so many degrees as if it were dragged: its front goes to the left, or up. Left and
+        right turn it about the z axis, so it stays upright. Up and down end at the views from straight below
+        and straight above."""
+        cam = self.p.camera
+        focus, top = np.array(cam.focal_point), np.array(cam.up)
+        eye = np.array(cam.position) - focus
+
+        def about(axis, degrees, v):
+            a = math.radians(degrees)
+            return v * math.cos(a) + np.cross(axis, v) * math.sin(a) + axis * (axis @ v) * (1 - math.cos(a))
+
+        if up:
+            side = np.cross(top, eye)                           # to the right in the picture
+            side /= np.linalg.norm(side)
+            top = np.cross(eye, side) / np.linalg.norm(eye)     # square to the line of sight
+            if top[2] > -1e-6:                                  # upright, and stays so
+                high = math.degrees(math.atan2(eye[2] / np.linalg.norm(eye), top[2]))
+                up = min(max(up, high - 90), high + 90)
+            eye, top = about(side, up, eye), about(side, up, top)
+        if left:
+            z = np.array([0.0, 0.0, 1.0])
+            left = left if top[2] > -1e-6 else -left            # seen upside down, the front goes the other way
+            eye, top = about(z, left, eye), about(z, left, top)
+        cam.position, cam.up = tuple(focus + eye), tuple(top)
+        self.p.renderer.ResetCameraClippingRange()
+        self.p.render()
+
+    def zoom(self, factor):
+        """Enlarge the picture by a factor, or shrink it by one below 1. The eye stays where it is and takes in
+        less, because moving closer would end inside the shape."""
+        cam = self.p.camera
+        focus, wide = np.array(cam.focal_point), cam.view_angle / factor
+        cam.parallel_scale /= factor                            # both ways, so that the Perspective tick keeps the size
+        cam.view_angle = min(wide, WIDE)
+        cam.position = tuple(focus + (np.array(cam.position) - focus) * max(wide / WIDE, 1.0))
+        self.p.renderer.ResetCameraClippingRange()
+        self.p.render()
+
+    def steer(self):
+        """Let the mouse turn a solid. A flat shape can only be moved and zoomed: there is no other side to it."""
+        try:
+            if self.flat:
+                drag = [f"{key}{button}" for button in ("left", "middle") for key in ("", "shift_", "control_")]
+                self.p.enable_custom_trackball_style(**dict.fromkeys(drag, "pan"), shift_right="dolly")
+            else:
+                self.p.enable_trackball_style()
+        except Exception:                                       # noqa: BLE001
+            pass                                                # an off-screen plotter has nothing to steer
 
     def perspective(self, on):
         (self.p.disable_parallel_projection if on else self.p.enable_parallel_projection)()
@@ -447,10 +500,7 @@ class ShapeScene(_Scene):
         self.marked = (self.marked[0], [s for s in self.marked[1] if s in parts["boundaries"] + parts["domains"]])
         self._paint()
         self.show_names(self.labels)
-        try:
-            (self.p.enable_image_style if self.flat else self.p.enable_trackball_style)()
-        except Exception:                                       # noqa: BLE001
-            pass                                                # an off-screen plotter has nothing to steer
+        self.steer()
         if changed or not keep_camera:
             self.perspective(not self.flat)
             self.look()
@@ -462,7 +512,9 @@ class ShapeScene(_Scene):
             return
         look = dict(color=colour) if colour else dict(scalars=kind, preference="cell", cmap=self._luts[kind],
                                                       show_scalar_bar=False)
-        line = dict(line_width=width, point_size=3.5 * width, render_points_as_spheres=True) if self.flat else {}
+        thin = name.startswith("body") and not self.parts["body"].n_lines       # here the width is that of the mesh
+        line = dict(line_width=1 if thin else width, point_size=3.5 * width,
+                    render_points_as_spheres=True) if self.flat else {}
         actor = self.p.add_mesh(ds, name=name, opacity=opacity, lighting=not self.flat, edge_color=COLORS["muted"],
                                 ambient=0.4, diffuse=0.75,      # light enough for the soft colours to stay soft
                                 show_edges=self.edges and name.startswith("body" if self.flat else "faces"),
@@ -611,7 +663,7 @@ class FieldScene(_Scene):
         return kept["body"]
 
     def _parts(self):
-        from ..plots import CMAPS, _length_unit, _title
+        from ..plots import CMAPS, _length_unit, _title, contour_parts
         pv, r, s = _pv(), self.result, self.spec
         m, expr = r.model, s.get("expr")
         if not can_show(r, s):
@@ -636,15 +688,23 @@ class FieldScene(_Scene):
             P = P + float(scale) * U / unit
         lo, hi = (np.nanmin(v), np.nanmax(v)) if np.isfinite(v).any() else (0.0, 1.0)
 
-        def values():       # where contour lines or isosurfaces go
+        def contours(ds):   # lines on a surface, or isosurfaces in a body
             a = lo if s.get("vmin") is None else m.number(s["vmin"])
             b = hi if s.get("vmax") is None else m.number(s["vmax"])
-            return np.linspace(a, b, int(levels) + 2)[1:-1] if np.ndim(levels) == 0 else [m.number(q) for q in levels]
+            at = np.linspace(a, b, int(levels) + 2)[1:-1] if np.ndim(levels) == 0 else [m.number(q) for q in levels]
+            corners = (ds.triangulate().faces.reshape(-1, 4) if isinstance(ds, pv.PolyData) else
+                       ds.cells.reshape(-1, 5))[:, 1:]          # triangles, or the tetrahedra of a body
+            made = pv.PolyData()
+            for at, out in contour_parts(ds.point_data[expr], at, corners, ds.points, a, b, np.ndim(levels) > 0):
+                part = ds if out is None else ds.extract_points(~out, adjacent_cells=False)
+                part = part.contour(at, scalars=expr)
+                made = part if made.n_points == 0 else made.merge(part, merge_points=False)
+            return made
 
         if nd == 2:
             field = _part(pv, P, C[ok], {expr: v})
             if levels and not revolve and field.n_points:
-                lines = field.contour(values(), scalars=expr)
+                lines = contours(field)
             if revolve:
                 field = _revolved(pv, field, revolve)
             if mirror and field.n_points:
@@ -672,11 +732,11 @@ class FieldScene(_Scene):
                 lit, plane = False, (k, origin, b)
                 if field.n_points:
                     lo, hi = np.nanmin(field.point_data[expr]), np.nanmax(field.point_data[expr])
-                    lines = field.contour(values(), scalars=expr) if levels else None
+                    lines = contours(field) if levels else None
                 label, f = _length_unit(m.geometry.size)
                 title += f"   {'xyz'[k]} = {origin[k] * unit * f:.4g} {label}"
             else:
-                field = src.contour(values(), scalars=expr)
+                field = contours(src)
         cmap = s.get("cmap") or CMAPS.get(expr, "viridis")
         style = {"field": dict(scalars=expr, cmap=cmap, show_scalar_bar=False, lighting=lit,
                                ambient=0.8, diffuse=0.25,       # so that shade does not read as another value
@@ -742,10 +802,7 @@ class FieldScene(_Scene):
         shape = (tuple(np.round(new["bounds"], 9)), new["flat"])
         if shape != self._shape:
             self._shape, self.flat = shape, new["flat"]
-            try:
-                (self.p.enable_image_style if self.flat else self.p.enable_trackball_style)()
-            except Exception:                                   # noqa: BLE001
-                pass
+            self.steer()
             self.perspective(not self.flat)
             self.look()
         self.p.render()
@@ -844,9 +901,89 @@ class _Mesher(_Thread):
             self.done.emit(self.job, None, _plain(e))
 
 
+STEER = (("in", "Zoom in", ""), ("out", "Zoom out", ""), ("fit", "Fit", "Bring the whole shape into view"),
+         ("left", "Turn left", "The front goes to the left, as when you drag it there"),
+         ("right", "Turn right", "The front goes to the right, as when you drag it there"),
+         ("up", "Tilt up", "The front goes up, to see more of the underside"),
+         ("down", "Tilt down", "The front goes down, to see more of the top"))
+
+
+def _steer_icon(kind):
+    """A drawing for one of the buttons beside the picture: a magnifier, or an arrow around an axis."""
+    pm = QtGui.QPixmap(40, 40)
+    pm.setDevicePixelRatio(2)
+    pm.fill(QtCore.Qt.GlobalColor.transparent)
+    p, P = QtGui.QPainter(pm), QtCore.QPointF
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    pen = QtGui.QPen(QtGui.QColor(COLORS["navy_soft"]), 1.7)
+    pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    if kind in ("in", "out"):
+        p.drawEllipse(P(8.5, 8.5), 5.8, 5.8)
+        p.drawLine(P(12.8, 12.8), P(17.2, 17.2))
+        p.drawLine(P(5.9, 8.5), P(11.1, 8.5))
+        if kind == "in":
+            p.drawLine(P(8.5, 5.9), P(8.5, 11.1))
+    else:                                                       # drawn as Turn right, then mirrored or laid on its side
+        p.translate(10, 10)
+        p.scale(-1 if kind == "left" else 1, -1 if kind == "up" else 1)
+        p.rotate(90 if kind in ("up", "down") else 0)
+        p.setPen(QtGui.QPen(QtGui.QColor(COLORS["off"]), 1.3, QtCore.Qt.PenStyle.DotLine))
+        p.drawLine(P(0, -8.5), P(0, 8.5))
+        p.setPen(pen)
+        p.drawArc(QtCore.QRectF(-8, -4.5, 16, 9), 150 * 16, 190 * 16)       # the near half of a ring around the axis
+        p.setBrush(pen.color())
+        p.drawPolygon([P(8.6, -3.6), P(9.0, 2.0), P(4.4, 0.0)])
+    p.end()
+    return QtGui.QIcon(pm)
+
+
+class _Column(_Widget):
+    """The buttons of ``STEER`` under each other. In a low pane they get lower, icons included, so that the pane
+    can be as low as its picture allows."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(38)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Ignored)
+        self.box = QtWidgets.QVBoxLayout(self)
+        self.box.setContentsMargins(3, 0, 3, 0)
+        self.box.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetNoConstraint)
+        self.buttons = {}
+        for key, name, tip in STEER:
+            b = self.buttons[key] = QtWidgets.QPushButton(name if key == "fit" else "")
+            if key != "fit":
+                b.setIcon(_steer_icon(key))
+                b.setAutoRepeat(True)
+                b.setAutoRepeatDelay(400)
+                b.setAutoRepeatInterval(120)
+            b.setStyleSheet("padding: 0px;")
+            b.setFixedWidth(32)
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)    # a click leaves the field that is being typed in alone
+            b.setToolTip(f"{name}. {tip}." if tip else name)
+            b.setAccessibleName(name)
+            if key == "left":
+                self.gap = QtWidgets.QSpacerItem(1, 8)
+                self.box.addItem(self.gap)
+            self.box.addWidget(b)
+        self.box.addStretch(1)
+
+    def resizeEvent(self, event):                               # noqa: N802
+        n, high = len(self.buttons), self.height()
+        space = 2 if high >= 28 * n + 2 * n + 8 else 1
+        k = max(14, min(28, (high - space * (n + 1) - 4 * space) // n))
+        self.box.setSpacing(space)
+        self.gap.changeSize(1, 4 * space)
+        for b in self.buttons.values():
+            b.setFixedHeight(k)
+            b.setIconSize(QtCore.QSize(min(20, k - 4), min(20, k - 4)))
+        self.box.invalidate()
+        super().resizeEvent(event)
+
+
 class _View(_Widget):
-    """A small toolbar over a 3D picture. Where the 3D view cannot be used it is a line of text saying why,
-    and every call does nothing, so the window never falls over because of it."""
+    """A small toolbar over a 3D picture, and buttons beside it that turn and zoom. Where the 3D view cannot be
+    used it is a line of text saying why, and every call does nothing, so the window never falls over because of it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -869,30 +1006,42 @@ class _View(_Widget):
         from pyvistaqt import QtInteractor
         self.plotter = QtInteractor(self, auto_update=False)
         self.plotter.setMinimumSize(160, 120)
-        box.addWidget(self.plotter, 1)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(0)
+        row.addWidget(self.plotter, 1)
+        row.addWidget(self._steering())
+        box.addLayout(row, 1)
         self.scene = self._scene()
         self.plotter.installEventFilter(self)
-        fit = QtWidgets.QPushButton("Fit")
-        fit.setToolTip("Bring the whole shape into view")
-        fit.clicked.connect(lambda: self.scene and self.scene.fit())
-        views = QtWidgets.QPushButton("View")
-        views.setToolTip("Look at the shape from one of the standard sides")
-        menu = QtWidgets.QMenu(views)
-        for key, text in (("iso", "From a corner"), ("+x", "From +x"), ("-x", "From -x"), ("+y", "From +y"),
-                          ("-y", "From -y"), ("+z", "From +z, the top"), ("-z", "From -z, the bottom")):
+        self.sides = QtWidgets.QPushButton("Look from")
+        self.sides.setToolTip("Look at the shape from one of the standard sides")
+        menu = QtWidgets.QMenu(self.sides)
+        for key, text in (("iso", "A corner"), ("+x", "+x"), ("-x", "-x"), ("+y", "+y"), ("-y", "-y"),
+                          ("+z", "+z, the top"), ("-z", "-z, the bottom")):
             menu.addAction(text, lambda key=key: self.look(key))
-        views.setMenu(menu)
+        self.sides.setMenu(menu)
         self.perspective = QtWidgets.QCheckBox("Perspective")
         self.perspective.setToolTip("Far parts look smaller. Untick for a parallel view that keeps sizes.")
         self.perspective.setChecked(True)
         self.perspective.toggled.connect(lambda on: self.scene and self.scene.perspective(on))
-        for w in (fit, views, *self._tools(), self.perspective):
+        for w in (self.sides, *self._tools(), self.perspective):
             self.bar.addWidget(w)
         self.bar.addWidget(self.info, 1)
         QtWidgets.QApplication.instance().aboutToQuit.connect(self.shutdown)
 
     def _tools(self):
         return ()
+
+    def _steering(self):
+        """The column of buttons beside the picture. They repeat while they are held down."""
+        press = {"in": lambda s: s.zoom(ZOOM), "out": lambda s: s.zoom(1 / ZOOM), "fit": lambda s: s.fit(),
+                 "left": lambda s: s.turn(left=TURN), "right": lambda s: s.turn(left=-TURN),
+                 "up": lambda s: s.turn(up=TURN), "down": lambda s: s.turn(up=-TURN)}
+        column = _Column(self)
+        self.buttons = column.buttons
+        for key, b in self.buttons.items():
+            b.clicked.connect(lambda _=False, key=key: self.scene and press[key](self.scene))
+        return column
 
     def eventFilter(self, obj, event):                          # noqa: N802
         """Keys never reach the picture: VTK has its own (q and e end the application, 3 turns on stereo)
@@ -927,8 +1076,12 @@ class _View(_Widget):
         self.info.setText(text)
         self.info.setToolTip(text)
 
-    def _follow_projection(self):
-        """A flat shape is shown without perspective. The tick follows what the scene chose."""
+    def _follow_scene(self):
+        """A flat shape is shown without perspective, and it has no other sides to turn to. The tools follow."""
+        for w in (self.sides, *(self.buttons[k] for k in ("left", "right", "up", "down"))):
+            if self.scene.flat:
+                w.setDown(False)                                # a button that is held while it goes would never let go
+            w.setVisible(not self.scene.flat)
         self.perspective.blockSignals(True)
         self.perspective.setChecked(not self.scene.p.camera.parallel_projection)
         self.perspective.blockSignals(False)
@@ -1034,7 +1187,7 @@ class ShapeView(_View):
         size = (parts["solid"], tuple(np.round(parts["faces"].bounds, 6)))
         self.scene.build(parts, keep_camera=size == self._size)
         self._size = size
-        self._follow_projection()
+        self._follow_scene()
         self._say(parts["summary"])
         self.built.emit()
 
@@ -1083,7 +1236,7 @@ class FieldView(_View):
             flat = self.scene.flat
             call(value)
             if flat != self.scene.flat:
-                self._follow_projection()
+                self._follow_scene()
             hint = "Drag the plane to move the slice" if self.scene._widget is not None else ""
             self._say(self.scene.message or hint, problem=bool(self.scene.message))
 
