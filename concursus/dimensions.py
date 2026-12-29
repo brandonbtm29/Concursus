@@ -9,15 +9,18 @@ units whatever the setting is, so nothing can be said about ``5*x``. Three thing
   material property) or with a plain factor, as in ``2*25[kg]``. A dimension that does not fit is a warning.
 - anything else is let through without a word.
 
+A valid model that is refused is worse than a fault that is missed, so what can be read two ways counts as unknown.
+
 ``check`` goes through a model description. ``Model`` refuses a file with an error and ``validate`` lists everything.
 """
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, replace
 
 from . import units
-from .expr import CONSTANTS, ExprError, evaluate, numeric, parse
+from .expr import CONSTANTS, ExprError, evaluate, names_in, numeric, parse
 from .units import PURE, by_mass, is_pure, power, same, times
 
 KELVIN = units.read("K")[1]
@@ -73,7 +76,7 @@ def _product(a, b, sign=1):
         return UNKNOWN
     out = _join(a, b, times(dims[0], power(dims[1], sign)))
     for m in (a, b):
-        if m.number is not None and abs(m.number) != 1:
+        if m.number is not None and m.number != -1 and not (m is a and sign < 0 and m.number == 1):     # 1/x is no factor
             out = replace(out, loose=True)
     return out
 
@@ -83,7 +86,8 @@ class Reader:
     (level, message)."""
 
     def __init__(self, names, table=None):
-        """``names(name)`` gives the Measure of a name, ``table`` the plain values of names for use in powers."""
+        """``names(name)`` gives the Measure of a name, ``table`` the plain values of names for use in powers. The level of a fault
+        is 'error', 'warning', or 'mol' for a warning that falls away in a model that counts amounts in kg."""
         self.names, self.table, self.faults = names, table or {}, []
 
     def of(self, text):
@@ -93,13 +97,20 @@ class Reader:
             return Measure(number=float(text))
         try:
             return self._walk(parse(str(text), True))
-        except (ExprError, RecursionError):                 # said by those who read the expression for its value
+        except (ExprError, RecursionError, ArithmeticError, ValueError, TypeError):     # said where the value is worked out
             return UNKNOWN
 
     def fault(self, a, b, message):
         if a.open or b.open or not (a.unit or b.unit):
             return
         self.faults.append(("error" if a.sure and b.sure else "warning", message))
+
+    def _pure(self, m, does, sure=True):
+        """Say so when a value that has to be a plain number has a unit."""
+        if m.dim is None or is_pure(m.dim) or not m.unit or m.open:
+            return
+        level = "error" if m.sure and sure else "mol" if m.name and is_pure(by_mass(m.dim)) else "warning"
+        self.faults.append((level, f"{does} takes a pure number, and here it gets {_called(m)}."))
 
     # ---- parts of an expression
     def _walk(self, n):
@@ -153,7 +164,7 @@ class Reader:
             return replace(m, zero=None, text="", name_it="") if m.unit and not m.name and not m.loose else UNKNOWN
         if same(a.dim, b.dim):
             return _join(a, b, a.dim)
-        if by_mass(a.dim) != by_mass(b.dim):              # an amount may be counted in kg: that is looked at per model
+        if not same(by_mass(a.dim), by_mass(b.dim)) or (a.sure and b.sure):     # a solved c may be counted in kg
             self.fault(a, b, f"This {does.format(a=_called(a), b=_called(b))}.")
         return UNKNOWN
 
@@ -166,7 +177,7 @@ class Reader:
             e = evaluate(ast.unparse(exponent), lambda name: numeric(name, self.table))
         except Exception:                                   # noqa: BLE001  (it depends on a field, or cannot be read)
             e = None
-        self._walk(exponent)
+        self._pure(self._walk(exponent), "An exponent")
         if a.number is not None:
             try:
                 return UNKNOWN if e is None else Measure(number=float(a.number ** e))
@@ -207,10 +218,11 @@ class Reader:
         if f in ("atan2", "smoothstep") and len(got) == 2:
             self._sum(*got, "compares {a} with {b}")
         elif f in ("exp", "log", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh") and len(got) == 1:
-            m = got[0]
-            if m.dim is not None and not is_pure(m.dim) and m.unit and not m.open:
-                self.faults.append(("warning", f"{f}(...) takes a pure number, and here it gets {_called(m)}."))
-        return NUMBER
+            self._pure(got[0], f"{f}(...)", sure=not f.startswith("log"))     # log(p1) - log(p2) is right in any unit
+        elif f == "blackbody_below" and len(got) == 1:
+            hit = compare(got[0], "m*K", label="blackbody_below(...)")
+            self.faults += [hit] if hit else []
+        return Measure(PURE, loose=any(m.dim is None or m.loose for m in got))      # exp(a - b/T) may hide the unit of a factor
 
     def _either(self, a, b):
         """One of two values: both have to be of a kind."""
@@ -242,25 +254,27 @@ def _unit_of(m):
 
 # ---------------------------------------------------------------- one value in one setting
 
-def compare(m, unit, difference=False, label="this setting"):
+def compare(m, unit, difference=False, label="this setting", want=None, amounts=True):
     """What is wrong with a value of measure ``m`` in a setting with the SI unit ``unit``: None, or (level, message).
-    The level 'mass' stands for an amount given in kg where the setting counts moles."""
-    want = units.dimension(unit)
+    The level 'mass' stands for an amount given in kg where the setting counts moles, which a model of species may do
+    (``amounts``), and 'mol' for a warning that falls away then. ``want`` is the dimension where the unit was made from it."""
+    want = units.dimension(unit) if want is None else want
     if want is None or m.dim is None or not m.unit or m.open:
         return None
     level = "error" if m.sure else "warning"
     if not same(m.dim, want):
         if is_pure(m.dim) and not m.text:
             return None                                     # a pure number is as good as a plain one
-        if want[5] and not m.dim[5] and by_mass(want) == by_mass(m.dim):
+        in_kg = same(by_mass(want), by_mass(m.dim))
+        if amounts and in_kg and want[5] and not m.dim[5]:
             return "mass", (f"{m.called or 'This'} counts mass, and the setting is in {units.shown(unit)}. That is right only when "
                             "every amount in the model is in kg, plain numbers included. Results are then in kg too, whatever "
                             "their unit says. To work in mol, divide by the molar mass, as in 5[mg/L]/0.18[kg/mol].")
-        return level, _mismatch(m, want, unit, label, difference)
-    if unit == "Hz" and m.dim[-1]:                          # 60 rpm is one turn a second, but reads as 6.28 rad/s
+        return "mol" if level == "warning" and in_kg and m.name else level, _mismatch(m, want, unit, label, difference)
+    if unit == "Hz" and m.dim[-1] and not m.loose:                          # 60 rpm is one turn a second, but reads as 6.28 rad/s
         return level, (f"{m.called or 'This'} is an angular speed in rad/s. A frequency counts whole turns per second, so divide by "
                        "2*pi and write it in Hz.")
-    if m.dim[:-1] == KELVIN[:-1] and m.zero is not None and not m.loose:
+    if same(m.dim, KELVIN) and m.zero is not None and not m.loose:
         if difference and m.zero:
             step = m.text.split("[")[0] if m.text else "5"
             return level, (f"A difference between two temperatures is expected here, and "
@@ -308,9 +322,10 @@ def _hint(m, want):
 # ---------------------------------------------------------------- a whole model description
 
 class Names:
-    """The measure of every name a model description can use. ``model`` adds the solved fields and derived quantities."""
+    """The measure of every name a model description can use. ``model`` adds the solved fields and derived quantities. Without
+    it a dimension of the shape may share its name with a solved field, so ``shape`` says whether dimensions are meant."""
 
-    def __init__(self, spec, model=None):
+    def __init__(self, spec, model=None, shape=True):
         geo = spec.get("geometry") if isinstance(spec.get("geometry"), dict) else {}
         self.params = dict(spec.get("parameters") or {}) if isinstance(spec.get("parameters"), dict) else {}
         self.dims, self.model, self._busy, self._known = {}, model, [], {}
@@ -325,7 +340,10 @@ class Names:
         else:
             self.dims = dict(given)
         self.mats = spec.get("materials") if isinstance(spec.get("materials"), dict) else {}
-        self.reader = Reader(self, {**self.params, **{k: v for k, v in self.dims.items() if str(v).strip() != k}})
+        self.dims = {k: v for k, v in self.dims.items() if str(v).strip() != k}     # W: W is the parameter
+        self.shape = shape or model is not None
+        two = {k for k in self.dims if k in self.params and str(self.params[k]) != str(self.dims[k])}
+        self.reader = Reader(self, {k: v for k, v in {**self.params, **(self.dims if self.shape else {})}.items() if k not in two})
 
     def __call__(self, name):
         if name not in self._known:
@@ -346,14 +364,16 @@ class Names:
         if name in ("nx", "ny", "nz", "nr") and name not in self.params and name not in self.dims:
             return NUMBER
         m = self.model
-        if m is not None and name in m.fields:
-            return self._program(m.fields[name].unit)
         if name.startswith("mat."):
             return self._material(name[4:])
-        if name in self.dims and str(self.dims[name]).strip() != name:
-            return self._value(self.dims[name], self.of_shape.get(name))
+        # some settings take the parameter where a parameter and a dimension share a name, and others the dimension
+        found = [self._program(m.fields[name].unit)] if m is not None and name in m.fields else []
+        if name in self.dims:
+            found.append(self._value(self.dims[name], self.of_shape.get(name)) if self.shape else UNKNOWN)
         if name in self.params:
-            return self._value(self.params[name])
+            found.append(self._value(self.params[name]))
+        if found:
+            return _all(found)
         for ph in m.physics if m is not None else ():
             table = ph.derived()
             if name in table:
@@ -386,8 +406,17 @@ class Names:
         unit = next((p.unit for p in MATERIAL if p.name == prop and p.name != "base"), None)
         if unit is not None:
             return self._program(unit)
-        found = {self._value(m[prop]) for m in self.mats.values() if isinstance(m, dict) and prop in m}
-        return found.pop() if len(found) == 1 else UNKNOWN
+        return _all([self._value(m[prop]) for m in self.mats.values() if isinstance(m, dict) and prop in m])
+
+
+def _all(found):
+    """What a name works out in that may stand for any of several values: known only where they agree."""
+    if len(found) == 1:
+        return found[0]
+    if not found or any(m.dim is None or not same(m.dim, found[0].dim) for m in found):
+        return UNKNOWN
+    return Measure(found[0].dim, all(m.unit for m in found), any(m.name for m in found), any(m.loose for m in found),
+                   zero=found[0].zero if len({m.zero for m in found}) == 1 else None)
 
 
 def _fields(entry):
@@ -404,14 +433,12 @@ def settings(spec, model=None):
     from . import schema
     from .physics import PHYSICS
 
-    def rows(params, entry, path, only=None):
+    def rows(params, entry, path, kinds=("expr", "vector")):
         for p in params:
-            if p.name in entry and p.kind in ("expr", "vector", "species") and (only is None or p.name in only):
+            if p.name in entry and p.kind in kinds:
                 yield from one(p, entry[p.name], path + (p.name,))
 
     def one(p, value, path):
-        if p.kind == "species":
-            return
         unit = None if p.measure == "any" else p.unit
         if isinstance(value, (list, tuple)):
             for j, v in enumerate(value):
@@ -422,7 +449,8 @@ def settings(spec, model=None):
     geo = _fields(spec.get("geometry"))
     given = _fields(geo.get("params"))
     if isinstance(geo.get("template"), str):
-        yield from rows(schema.geometry_params(geo["template"]), {k: v for k, v in given.items()}, ("geometry", "params"))
+        yield from rows(schema.geometry_params(geo["template"]), given, ("geometry", "params"),
+                        ("expr", "vector", "int"))
     else:
         for k, v in given.items():
             yield ("geometry", "params", k), v, None, k, ""
@@ -541,24 +569,35 @@ def _dimension_of(geo):
 
 def check(spec, model=None, under=None):
     """Every value of a model description whose unit does not fit, as a list of (path, message, level). ``model`` is the model
-    built from it, which knows the solved fields. ``under`` keeps to some sections of the file."""
-    names, out = Names(spec, model), []
-    mass, moles = [], []
-    unit_of = None
+    built from it, which knows the solved fields. ``under`` keeps to some sections of the file, and to the parameters these use
+    where the shape is asked for."""
+    names = Names(spec, model, shape=False)
+    of_shape = names if model is not None else Names(spec)
+    used = _used_by_the_shape(spec) if under is not None and "geometry" in under else set()
+    out, mass, moles, in_mol, stand_in = [], [], [], [], {}
+    listed = None
     for path, value, unit, label, how in settings(spec, model):
-        if under is not None and path[0] not in under:
+        needed = path[0] == "parameters" and path[1] in used
+        if under is not None and path[0] not in under and not needed:
             continue
         if value is None or value == "" or (isinstance(value, str) and value.strip().lower() in _WORDS) or isinstance(value, (dict, list)):
             continue
-        names.reader.faults = []
-        m = names.reader.of(value)
-        found = list(names.reader.faults)
+        known = of_shape if needed or path[0] == "geometry" else names
+        reader = known.reader
+        if path[0] == "outputs" and spec["outputs"][path[1]].get("kind") == "formula":      # it takes earlier outputs first
+            reader = Reader(lambda name: UNKNOWN if name in spec["outputs"] else names(name), known.reader.table)
+        reader.faults = []
+        m = reader.of(value)
+        found = list(reader.faults)
         if isinstance(unit, tuple):                         # a value that takes the place of another one
-            if unit_of is None:
-                unit_of = {".".join(map(str, p)): u for p, _, u, _, _ in settings(spec, model) if not isinstance(u, tuple)}
-            found += _in_place_of(unit[1], m, names, unit_of)
+            if listed is None:
+                listed = {".".join(map(str, p)): u for p, _, u, _, _ in settings(spec, model) if not isinstance(u, tuple)}
+            hits = _in_place_of(unit[1], m, names, listed)
+            if hits is None and m.unit:
+                stand_in.setdefault(path[:-1] if path[0] == "sweeps" else path[:-2], path)
+            found += hits or []
         elif unit is not None:
-            hit = compare(m, unit, how == "difference", label)
+            hit = compare(m, unit, how == "difference", label, amounts=_counts_amounts(spec, path))
             if hit and hit[0] == "mass":
                 mass.append((path, hit[1], m))
             elif hit:
@@ -566,7 +605,9 @@ def check(spec, model=None, under=None):
             elif m.sure and m.dim[5] and _counts_amounts(spec, path):
                 moles.append((path, m))
         for level, message in dict.fromkeys(found):
-            out.append((path, message, level))
+            (in_mol if level == "mol" else out).append((path, message, level))
+    if not mass or moles:                                   # right in a model that counts kg, and this is none
+        out += [(path, message, "warning") for path, message, _ in in_mol]
     if mass and moles:
         for path, _, m in mass:
             near = [(p, n) for p, n in moles if p[:2] == path[:2]]
@@ -577,25 +618,103 @@ def check(spec, model=None, under=None):
                         "molar mass, as in 5[mg/L]/0.18[kg/mol].", "error" if bed and m.sure else "warning"))
     elif mass:
         out.append((mass[0][0], mass[0][1], "warning"))
-    return out
+    return out + _put_in_place(spec, model, stand_in)
 
 
 def _counts_amounts(spec, path):
     return path[0] == "physics" and spec["physics"][path[1]].get("type") in ("species", "packed_bed", "porous_bed")
 
 
-def _in_place_of(name, m, names, unit_of):
-    """A swept or ramped value against the parameter, dimension or setting it replaces."""
-    if name in names.of_shape:
-        hit = compare(m, names.of_shape[name], label=name)
-    elif name in names.params or name in names.dims:
-        own = names(name)
+def _used_by_the_shape(spec):
+    """The parameters that the values of the shape are worked out from."""
+    params, used = _fields(spec.get("parameters")), set()
+    todo = [value for path, value, _, _, _ in settings({"geometry": spec.get("geometry")})]
+    while todo:
+        try:
+            new = {n for n in names_in(todo.pop()) if n in params} - used
+        except (ExprError, RecursionError, ArithmeticError, ValueError):
+            continue
+        used |= new
+        todo += [params[n] for n in new]
+    return used
+
+
+def _in_place_of(name, m, names, listed):
+    """What is wrong with a swept or ramped value next to the parameter, dimension or setting it replaces. None when what
+    stands there now does not tell what it measures."""
+    want, difference = None, False
+    if name in names.params or (name in names.dims and name not in names.of_shape):
+        own = names._value(names.params[name] if name in names.params else names.dims[name])
         if own.dim is None or not own.sure:
-            return []
-        hit = compare(m, units.measure(own.dim)[1], label=name)
+            return None
+        unit, want, difference = units.measure(own.dim)[1], own.dim, own.zero == 0
+        if own.zero not in (0.0, 1.0):                      # 5[K] may be a temperature or a step
+            m = replace(m, zero=None)
+    elif name in names.of_shape:
+        unit = names.of_shape[name]
+    elif listed.get(name) is not None:
+        unit = listed[name]
     else:
-        hit = compare(m, unit_of[name], label=name) if unit_of.get(name) is not None else None
-    return [hit if hit[0] != "mass" else ("warning", hit[1])] if hit else []
+        return None
+    hit = compare(m, unit, difference, name, want)
+    return [(hit[0] if hit[0] == "error" else "warning", hit[1])] if hit else []
+
+
+def unit_of(spec, name):
+    """The SI unit of the parameter, dimension or setting that a sweep replaces: '' for a plain number and None where its value
+    does not tell."""
+    names = Names(spec)
+    if name in names.params or (name in names.dims and name not in names.of_shape):
+        own = names._value(names.params[name] if name in names.params else names.dims[name])
+        return units.measure(own.dim)[1] if own.dim is not None and own.sure else None
+    if name in names.of_shape:
+        return names.of_shape[name]
+    return next((u for p, _, u, _, _ in settings(spec) if not isinstance(u, tuple) and ".".join(map(str, p)) == name), None)
+
+
+def _put_in_place(spec, model, groups):
+    """Check values of sweeps and ramps where they are used, for those that stand in for a plain number or for a setting that
+    is not in the file. ``groups`` holds the path of each such sweep or step, and of one value in it."""
+    from .model import with_values
+    if not groups:
+        return []
+
+    def without(step):
+        return {k: v for k, v in step.items() if k != "ramp"} if isinstance(step, dict) else step
+
+    bare = {k: v for k, v in spec.items() if k != "sweeps"}
+    if isinstance(bare.get("study"), dict):
+        bare["study"] = without(bare["study"])
+        if isinstance(bare["study"].get("steps"), list):
+            bare["study"]["steps"] = [without(s) for s in bare["study"]["steps"]]
+
+    def errors(s):
+        return [(p, message) for p, message, level in check(s, model) if level == "error"]
+
+    before, out = None, []
+    for group, path in groups.items():
+        entry = spec
+        for k in group:
+            entry = entry[k]
+        columns = {str(k): _swept(v) for k, v in entry.items()}
+        seen = set()
+        for i in range(max(map(len, columns.values()))):
+            row = {k: v[min(i, len(v) - 1)] for k, v in columns.items() if v}
+            like = tuple(re.sub(r"[\d.]+", "0", str(v)) for v in row.values())
+            if like in seen:                                # only the units matter, not the numbers
+                continue
+            seen.add(like)
+            try:
+                before = set(errors(bare)) if before is None else before
+                new = [e for e in errors(with_values(bare, row)) if e not in before]
+            except (ExprError, LookupError, TypeError, ValueError, AttributeError):         # an unknown name, said elsewhere
+                break
+            if new:
+                where, message = new[0]
+                given = ", ".join(f"{k} = {v}" for k, v in row.items() if "[" in str(v))
+                out.append((path, f"With {given}, {'.'.join(map(str, where))} does not fit: {message}", "error"))
+                break
+    return out
 
 
 def refuse(spec, model=None, under=None):

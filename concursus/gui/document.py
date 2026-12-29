@@ -288,8 +288,26 @@ class Document(QtCore.QObject):
                 names += [*m.geometry.params, *solved]
             except Exception:                                   # noqa: BLE001
                 names += self._geometry()[4]
+                fields = self._fields_alone(spec)
             self._names = (spec, list(dict.fromkeys(names)), solved, fields)
         return self._names
+
+    @staticmethod
+    def _fields_alone(spec):
+        """{solved field: unit} of a model with a fault that keeps it from being built: each physics is tried by itself."""
+        from ..model import Model
+        from ..physics import PHYSICS
+        out = {}
+        for ps in spec.get("physics") if isinstance(spec.get("physics"), list) else []:
+            for shape in (spec.get("geometry"), None):
+                try:
+                    ps = {k: v for k, v in ps.items() if k == "type" or k in {p.name for p in PHYSICS[ps["type"]].params}}
+                    m = Model({"geometry": shape, "physics": [ps]}, check_units=False)
+                    out.update({f.name: f.unit for f in m.fields.values()})
+                    break
+                except Exception:                               # noqa: BLE001
+                    continue
+        return out
 
     def names(self):
         """Names usable in expressions: parameters, dimensions of the shape, solved fields and derived quantities."""
@@ -301,8 +319,8 @@ class Document(QtCore.QObject):
         return list(self._known()[2])
 
     def field_unit(self, name):
-        """The SI unit of a solved field, '' where it has none or is not known."""
-        return self._known()[3].get(name) or ""
+        """The SI unit of a solved field, '' for a plain number and None where it can be anything or is not known."""
+        return self._known()[3].get(name)
 
     # ---- the tree
     def nodes(self):

@@ -30,7 +30,8 @@ error at geometry.params.W: 25[kg] is a mass. Width takes a length in m.
 ```
 
 The program works out what a whole formula measures, so `P/A` with `P: 100[W]` and `A: 4[cm^2]` fits a heat flux, and `P` alone does
-not. Adding a length to a time is refused too. What it cannot know, it lets through or only warns about:
+not. Adding a length to a time is refused too, and so is a swept value that does not fit where it is used. What it cannot know, it
+lets through or only warns about:
 
 | You write for a heat flux | What happens |
 |---|---|

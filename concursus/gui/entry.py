@@ -77,9 +77,18 @@ def typed(text, si=None, unit=""):
         try:
             value(t)
             return join(t, unit)
-        except (ExprError, ArithmeticError, ValueError, KeyError):
+        except (ExprError, ArithmeticError, ValueError, KeyError, TypeError):       # (-2)^0.5 is no real number
             return t
     return t
+
+
+def typed_together(texts, si=None, unit=""):
+    """What the values of one list or range mean. A unit after one of them stands for all of them: 20, 30, 40 mm."""
+    got = [split(typed(t, si)) for t in texts]
+    own = {q[1] for q in got if q and q[1]}
+    if len(own) == 1 and not any("[" in str(t) for t in texts):
+        unit = own.pop()
+    return [typed(t, si, unit) for t in texts]
 
 
 def fits(unit, si):
@@ -97,13 +106,14 @@ def shared(texts, si=None):
     got = [split(t) if str(t).strip() else ("", None) for t in texts]
     if None in got:
         return None
-    own = {u for n, u in got if n and not (u == "" and _is_zero(n))}
-    if not own:
-        own = {u for n, u in got if n} or {""}
+    real = [(n, u) for n, u in got if n]
+    own = {u for n, u in real if not _is_zero(n)} or {u for _, u in real if u} or {""}
     if len(own) > 1:
         return None
-    unit = own.pop()
-    if unit in units.OFFSET_UNITS and any(u == "" for n, u in got if n) or not fits(unit, si):
+    unit, scales = own.pop(), units.OFFSET_UNITS
+    if any(u != unit and (unit in scales or u in scales) for _, u in real):         # 0 K is not 0 degC
+        return None
+    if not fits(unit, si) or any(not fits(u, unit if si is None else si) for _, u in real):
         return None
     return [n for n, _ in got], unit
 
@@ -139,7 +149,7 @@ def convertible(unit, to):
 def repick(texts, si, unit, to, convert):
     """What the texts of a field become when the unit ``to`` is picked for them; ``unit`` stood beside them until now.
     None when one of them is a formula. Quantities in different units, or in one that does not fit, keep their numbers."""
-    now = [typed(t, si, unit) for t in texts]
+    now = typed_together(texts, si, unit)
     parts = [split(t) if t else ("", "") for t in now]
     if None in parts:
         return None

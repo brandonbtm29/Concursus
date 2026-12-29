@@ -1,5 +1,8 @@
 """A unit that does not fit the setting it stands in is refused, and nothing that could be right is."""
 import copy
+import os
+import subprocess
+import sys
 
 import pytest
 
@@ -31,6 +34,14 @@ def faults(spec):
     return [(p.level, p.path, p.message) for p in validate(spec)]
 
 
+BEAM = {**PLATE, "materials": {"all": {"base": "water", "mu_a": 100}}, "physics": [{"type": "beam", "I0": 100, "direction": [1, 0]}]}
+SPECIES = {"geometry": {"template": "line", "params": {"L": "1[cm]"}}, "materials": {"all": "air"},
+           "parameters": {"Tw": "40[degC]", "D": "1e-9[m^2/s]", "v": "1[cm/s]", "d": "2[mm]", "k1": "0.1[1/s]", "dH": "-20[kJ/kg]"},
+           "physics": [{"type": "species", "species": {"c": {"D": "D"}}, "velocity": "none",
+                        "boundaries": {"left": {"type": "concentration", "c": 1}, "right": {"type": "concentration", "c": 0}}}]}
+LEFT = ("physics", 0, "boundaries", "left")
+
+
 # ---------------------------------------------------------------- what fits, or may fit, passes without a word
 
 @pytest.mark.parametrize("path, value", [
@@ -56,6 +67,53 @@ def test_what_fits_or_may_fit_is_let_through(path, value):
     spec = put(path, value)
     assert faults(spec) == []
     Model(spec)
+
+
+@pytest.mark.parametrize("spec, path, value", [
+    (PLATE, WIDTH, "w^(1/3)*w^(1/3)*w^(1/3)"),                                       # powers of a third do not add up to 1 exactly
+    (SPECIES, LEFT, {"type": "transfer", "k": "v^(1/3)*D^(2/3)/(d*L)^(1/3)", "c_ext": 1}),
+    (SPECIES, LEFT, {"type": "transfer", "k": "v^0.33*D^0.67/(d*L)^0.33", "c_ext": 1}),
+    (BEAM, ("physics", 0, "direction"), ["x - 10[mm]", "y - w"]), (BEAM, ("physics", 0, "direction"), ["3[mm]", "-20[mm]"]),
+    (PLATE, ("sweeps",), {"a": {"parameters": {"n": ["1[1/s]", 5]}}}),
+    (put(FLUX, "n"), ("sweeps",), {"a": {"parameters": {"n": "1[W/cm^2]:5[W/cm^2]:3"}}}),
+    (PLATE, ("sweeps",), {"a": {"parameters": {"physics.0.Q": "1[W/L],2[W/L]"}}}),
+    (put(FLUX, "n"), ("study",), {"type": "stationary", "ramp": {"n": ["1[W/m^2]", "50[W/cm^2]"]}}),
+])
+def test_more_that_fits_is_let_through(spec, path, value):
+    spec = put(path, value, spec)
+    assert [f for f in faults(spec) if f[0] == "error" or "takes" in f[2] or " is in " in f[2]] == []
+    Model(spec)
+
+
+@pytest.mark.parametrize("name, value, template, path, use", [
+    ("H", "500[W/(m^2*K)]", "rectangle", LEFT, {"type": "convection", "h": "H", "T_ext": "20[degC]"}),
+    ("P", "2[W]", "serpentine", ("physics", 0, "boundaries", "inlet"), {"type": "flux", "q": "P/A"}),
+    ("H", "350[J/g]", "rectangle", ("physics", 0, "Q"), "1000[kg/m^3]*H*0.1[1/s]"),
+])
+def test_a_parameter_may_have_the_name_of_a_dimension(name, value, template, path, use):
+    spec = {"geometry": {"template": template}, "materials": {"all": "water"}, "parameters": {name: value, "A": "4[cm^2]"},
+            "physics": [{"type": "heat", "boundaries": {}}]}
+    spec = put(path, use, spec)
+    assert [f for f in faults(spec) if f[0] == "error" or " is in " in f[2]] == []
+    Model(spec)
+    dimensions.refuse_sweep(spec, {name: [value, value.replace("[", "0[")]})
+
+
+def test_a_solved_field_may_have_the_name_of_a_dimension():
+    spec = {"geometry": {"template": "channel_cylinder"}, "materials": {"all": "water"},
+            "parameters": {"r1": "0.1[1/s]*D + 1e-6[mol/(m^3*s)]"},
+            "physics": [{"type": "species", "species": {"D": {"D": "1e-9[m^2/s]", "R": "-r1"}},
+                         "boundaries": {"inlet": {"type": "concentration", "c": 1}}}]}
+    assert faults(spec) == []
+    Model(spec)
+
+
+def test_a_formula_takes_an_earlier_output_before_anything_else():
+    spec = put(("outputs",), {"W": {"kind": "inflow", "expr": "T", "on": "left"}, "P": {"kind": "inflow", "expr": "T", "on": "right"},
+                              "loss": {"kind": "formula", "expr": "W - 5[W]"}, "both": {"kind": "formula", "expr": "P/A - 5[W/m^2]"}})
+    assert faults(spec) == []
+    spec["outputs"]["bad"] = {"kind": "formula", "expr": "w + 5[s]"}
+    assert [f[0] for f in faults(spec)] == ["error"]
 
 
 def test_every_example_has_fitting_units():
@@ -118,6 +176,39 @@ def test_a_unit_that_most_likely_does_not_fit_gives_a_warning(path, value, words
     Model(put(path, value))
 
 
+@pytest.mark.parametrize("path, value, level, words", [
+    (("physics", 0, "Q"), "P/(W*H*1)", "warning", "a heat flux"),                   # the 1 may be a depth of 1 m
+    (FLUX, "P*exp(-3.2 - T/300)", "warning", "a power"),
+    (("physics", 0, "Q"), "1/5[mm]", "error", "a value per length"),
+    (FLUX, "5[W/m^2]*10^(5[kg])", "error", "An exponent takes a pure number"),
+    (FLUX, "5[W/m^2]*exp(-5[kg])", "error", "exp(...) takes a pure number"),
+    (FLUX, "5[W/m^2]*blackbody_below(5[um])", "error", "blackbody_below(...)"),
+    (FLUX, "5[W/m^2]*(log(2[bar]) - log(1[bar]))", "warning", "log(...) takes a pure number"),    # right all the same
+    (("materials", "all"), {"base": "water", "rho": "990[kg/m^3] + 5[mol/m^3]"}, "error", "This adds a concentration"),
+])
+def test_what_is_wrong_for_sure_and_what_may_be_right(path, value, level, words):
+    spec = put(path, value)
+    found = faults(spec)
+    assert found and all(f[0] == level for f in found) and words in found[0][2]
+    if level == "warning":
+        Model(spec)
+    else:
+        with pytest.raises(ExprError):
+            Model(spec)
+
+
+def test_a_count_takes_no_unit():
+    spec = {"geometry": {"template": "finned_heat_sink", "params": {"n": "8[kg]"}}}
+    assert ("geometry", "params", "n") in [p for p, _, level in check(spec) if level == "error"]
+
+
+def test_a_property_that_differs_between_materials_is_checked():
+    spec = {"geometry": {"template": "bilayer_beam"}, "materials": {"bottom_layer": {"D": "1e-9[m/s]"}, "top_layer": {"D": "2e-9[m/s]"}},
+            "physics": [{"type": "species", "species": {"A": {"D": "mat.D"}}, "boundaries": {"left": {"type": "concentration", "c": 1}}}]}
+    with pytest.raises(ExprError, match="mat.D is a speed"):
+        Model(spec)
+
+
 def test_a_wrong_unit_never_reaches_the_mesher(monkeypatch):
     """25[kg] for a width was read as 25 m, and meshing that at a size of a millimetre took all memory."""
     from concursus import model
@@ -147,6 +238,35 @@ def test_a_sweep_is_refused_before_its_first_run():
             sweep(spec, {name: values}, on_run=lambda run: pytest.fail("a run was started"))
 
 
+@pytest.mark.parametrize("values", [{"n": "1[kg]:5[kg]:3"}, {"n": ["1[kg]", "2[kg]"]}, {"physics.0.Q": "1[W]:5[W]:3"},
+                                    {"warm": "1[kg],2[kg]"}, {"n": [1, 2, "3[kg]"], "w": ["1[mm]", "2[mm]"]}])
+def test_swept_values_are_checked_where_they_are_used(values):
+    """The value that stands there now is a plain number, or there is none, so only the setting tells what is meant."""
+    spec = put(FLUX, "n", put(WALL, "warm", put(("parameters", "warm"), "2*150[K]")))
+    assert not [f for f in faults(spec) if f[0] == "error"]
+    with pytest.raises(ExprError, match="does not fit"):
+        dimensions.refuse_sweep(spec, values)
+    spec["sweeps"] = {"a": {"parameters": values}}
+    assert [f[1][0] for f in faults(spec) if f[0] == "error"] == ["sweeps"]
+
+
+def test_a_ramp_with_a_wrong_unit_is_refused():
+    spec = put(("study",), {"type": "stationary", "ramp": {"n": ["1[kg]", "50[kg]"]}}, put(FLUX, "n"))
+    with pytest.raises(ExprError, match="study.ramp.n.0.*is a mass"):
+        Model(spec)
+
+
+def test_a_swept_temperature_step_may_be_written_as_a_difference():
+    spec = put(WALL, "T0 + dT", put(("parameters", "dT"), "10[K]"))
+    dimensions.refuse_sweep(spec, {"dT": ["25[degC] - 20[degC]", "40[K]"]})
+    spec["parameters"]["dT"] = "60[degC] - T0"
+    dimensions.refuse_sweep(spec, {"dT": ["30[degC] - T0", "40[K]"]})
+    with pytest.raises(ExprError, match="absolute zero"):
+        dimensions.refuse_sweep(spec, {"dT": ["30[degC]"]})
+    with pytest.raises(ExprError, match="difference between two"):
+        dimensions.refuse_sweep(spec, {"T0": ["30[degC] - 20[degC]"]})
+
+
 def test_a_result_with_a_wrong_unit_can_still_be_read(tmp_path):
     """Older versions ran such a model, and its folder has to open."""
     from concursus.results import Result
@@ -163,6 +283,56 @@ def test_a_frequency_is_not_an_angular_speed():
     for text in ("60[rpm]", "314[rad/s]"):
         level, message = problem(text, "Hz")
         assert level == "error" and "angular speed" in message
+
+
+def test_an_angular_speed_divided_by_two_pi_is_a_frequency():
+    spec = put(("physics",), [{"type": "electrostatics", "eps_r": 80, "loss": 10, "frequency": "speed/(2*pi)", "boundaries": {
+        "left": {"type": "potential", "V": 10}, "right": {"type": "ground"}}}], put(("parameters", "speed"), "3000[rpm]"))
+    assert faults(spec) == []
+    spec["physics"][0]["frequency"] = "speed"
+    assert [f[0] for f in faults(spec)] == ["error"]
+
+
+def test_a_model_that_counts_kilograms_gets_one_warning():
+    laws = ["-k1*c", "-0.1[L/(mg*s)]*c^2", "-k1*c*exp(-c/5[mg/L])", "-k1*c/(1 + c/3[g/L])"]
+    for law in laws:
+        spec = put((*LEFT, "c"), "5[mg/L]", put(("physics", 0, "species", "c", "R"), law, SPECIES))
+        spec["physics"].append({"type": "heat", "Q": "dH*k1*c", "boundaries": {"left": {"type": "temperature", "T": 300}}})
+        assert [(f[0], f[1]) for f in faults(spec)] == [("warning", (*LEFT, "c"))], law
+    spec = put((*LEFT, "c"), "5[mmol/L]", spec)                     # in mol the heat per kilogram lacks a molar mass
+    assert ("warning", ("physics", 1, "Q")) in [(f[0], f[1]) for f in faults(spec)]
+
+
+def test_an_activation_energy_per_kilogram_is_refused():
+    solid = [{"type": "solid", "relax_g": [0.3], "relax_tau": [5], "shift": "arrhenius", "Ea": "50[kJ/kg]",
+              "boundaries": {"left": {"type": "fixed"}}}]
+    with pytest.raises(ExprError, match="an energy per amount"):
+        Model(put(("study",), {"type": "transient", "t_end": 1}, put(("physics",), solid)))
+
+
+def test_the_rate_of_a_local_equation_can_be_in_anything():
+    spec = put(("study",), {"type": "transient", "t_end": 5}, put(("physics",), [
+        {"type": "state", "field": "nB", "rate": "0.5[mol/(m^3*s)]*exp(-nB/3[mol/m^3])", "initial": {"nB": 0}},
+        {"type": "heat", "Q": "80[kJ/mol]*rate_nB", "boundaries": {"left": {"type": "temperature", "T": 300}}}]))
+    assert faults(spec) == []
+
+
+@pytest.mark.parametrize("unit", ["m/0", "km^999", "10^400*m"])
+def test_a_unit_that_cannot_be_worked_out_is_one_fault_among_others(unit):
+    spec = put(WALL, "5[kg]", put(FLUX, f"5[{unit}]"))
+    assert {f[1] for f in faults(spec)} == {FLUX, WALL}
+    with pytest.raises(ExprError):
+        Model(put(WIDTH, f"5[{unit}]"))
+
+
+def test_a_model_file_is_read_as_utf8_whatever_the_system_uses(tmp_path):
+    file = tmp_path / "m.yaml"
+    file.write_text('geometry: {template: rectangle}\nmesh: {h: "500[\u00b5m]"}\nT_ref: "20[\u00b0C]"\n', encoding="utf-8")
+    code = ("import sys, locale; from concursus.model import Model, load_spec; m = Model.load(sys.argv[1]); m.save(sys.argv[2]); "
+            "assert load_spec(sys.argv[2])['mesh']['h'] == '500[\\u00b5m]'")
+    env = {**os.environ, "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "LC_ALL": "C"}
+    subprocess.run([sys.executable, "-c", code, str(file), str(tmp_path / "copy.yaml")], check=True, env=env,
+                   cwd=os.path.dirname(os.path.dirname(dimensions.__file__)))
 
 
 def test_a_temperature_step_does_not_count_from_absolute_zero():
@@ -190,8 +360,17 @@ def test_amounts_may_be_counted_in_kilograms_but_not_mixed():
 def test_subtracting_a_temperature_in_degrees_can_be_read():
     names = {"T": 300.0}.__getitem__
     for text, value in (("30[degC]-20[degC]", 10), ("T -20[degC]", 6.85), ("(T)-20[degC]", 6.85), ("-20[degC]", 253.15),
-                        ("2*-20[degC]", 506.3), ("max(1, -20[degC])", 253.15), ("30[°C] - 5[K]", 298.15)):
+                        ("2*-20[degC]", 506.3), ("max(1, -20[degC])", 253.15), ("30[°C] - 5[K]", 298.15),
+                        ("if(T > 0 and -20[degC] < T, 1, 0)", 1), ("if(T > 0 and -20[degC] > T, 1, 0)", 0)):
         assert evaluate(text, names) == pytest.approx(value)
+
+
+def test_units_are_read_and_spelled_however_they_are_typed():
+    for text, spelled in (("W / m^2", "W/m^2"), ("W/( m K )", "W/(m*K)"), ("N * m", "N*m"), ("m ^ 2", "m^2"), ("kg m^-3", "kg*m^-3"),
+                          ("m\u00b2 / s", "m^2/s"), ("m*1e3", "m*1e3"), ("mol / (m3 s)", "mol/(m^3*s)")):
+        assert units.shown(text) == spelled and units.read(spelled) == units.read(text)
+    assert units.read("m^-(1/2)") == units.read("m^-0.5")
+    assert units.offered("mol/m3", "mg/L")[-1] == "mg/L" and units.offered("W/(m2 K)", "W/(m2 K)").count("W/(m^2*K)") == 1
 
 
 # ---------------------------------------------------------------- the settings themselves

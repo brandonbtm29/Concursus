@@ -48,7 +48,7 @@ class Model:
         linear.settings(spec.get("solver"))         # checked here so that `concursus check` reports mistakes
         self.T_ref = spec.get("T_ref", 293.15)
         if check_units:
-            dimensions.refuse(spec, under=("parameters", "geometry"))       # 25[kg] for a width would be a shape of 25 m
+            dimensions.refuse(spec, under=("geometry",))        # 25[kg] for a width would be a shape of 25 m
         with KERNEL:
             self.geometry = geometry or build_geometry(spec.get("geometry") or {"template": "rectangle"}, self.parameters)
         self.dim, self.axisymmetric = self.geometry.dim, self.geometry.axisymmetric
@@ -96,7 +96,7 @@ class Model:
         return cls(load_spec(path))
 
     def save(self, path):
-        Path(path).write_text(yaml.safe_dump(self.spec, sort_keys=False, allow_unicode=True))
+        Path(path).write_text(yaml.safe_dump(self.spec, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
     @property
     def table(self):
@@ -262,9 +262,17 @@ class Model:
         return out
 
 
+def read_text(path) -> str:
+    """The text of a model file. It is UTF-8 on every system; a file from an older version on Windows may not be."""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return Path(path).read_text()
+
+
 def load_spec(path) -> dict:
     from .yamlio import load as _yload
-    spec = _yload(Path(path).read_text())
+    spec = _yload(read_text(path))
     if not isinstance(spec, dict):
         raise ExprError(f"{path} is not a model file")
     return spec

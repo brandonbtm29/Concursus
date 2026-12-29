@@ -52,4 +52,4 @@ class State(Physics):
         return add(ctx.dt(self.f), mul(-1.0, self.ev(ctx, "rate"))) * ctx.test(self.f)
 
     def derived(self):
-        return {f"rate_{self.f}": (f"Rate of {self.f} (1/s)", lambda ctx: self.ev(ctx, "rate"))}
+        return {f"rate_{self.f}": (f"Rate of {self.f}, per second", lambda ctx: self.ev(ctx, "rate"))}

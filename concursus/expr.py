@@ -55,8 +55,9 @@ def _apply_units(s: str, keep=False) -> str:
     s = re.sub(r"\[([^\[\]]+)\]", lambda m: f"[{units.tidy(m.group(1))}]", s)
 
     def offset(m):
-        number, minus = m.group(1), ""
-        if number.startswith("-") and re.search(r"[\w.)\]]\s*$", s[:m.start()]):     # 30[degC]-20[degC] takes one from the other
+        number, minus, before = m.group(1), "", s[:m.start()].rstrip()
+        if number.startswith("-") and re.search(r"[\w.)\]]$", before) and not re.search(r"\b(and|or|not|if|else|in)$", before):
+            # 30[degC]-20[degC] takes one from the other, and "x > 0 and -20[degC] < T" does not
             number, minus = number[1:], "-"
         if keep:
             return f"{minus}_unit({number}, '{m.group(2)}')"

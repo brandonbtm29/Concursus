@@ -39,6 +39,7 @@ a parameter name. A change goes into the file at once and is one step of Undo.
 - Click the unit and pick one from the list. The number stays as it is, so 25 m becomes 25 mm. To change the unit and keep the
   size, take the unit under "Convert, same size", which turns 0.025 m into 25 mm. The list shows the number you will get.
 - Type it after the number: `25 mm`, `80 °C` or `5 W/cm^2`. This also works for units that are not in the list.
+  After a list or a range one unit counts for all values, as in `20, 30, 40 mm`.
 
 ![A field with the list of its units open](images/window-units.png)
 

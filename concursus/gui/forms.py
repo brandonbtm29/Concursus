@@ -270,63 +270,73 @@ class UnitButton(QtWidgets.QToolButton):
     picked = QtCore.Signal(str, bool)
     NONE = "none"                                               # shown for a parameter without a unit
 
-    def __init__(self, si, parent=None):
+    def __init__(self, si, parent=None, step=False):
+        """``step`` is for a difference between two temperatures, which cannot be in degrees that count from a zero."""
         super().__init__(parent)
-        self.si, self.unit, self.numbers, self.free = si, "", [], False
+        self.si, self.unit, self.numbers, self.free, self.step = si, "", [], False, step
         self.owner = self.typing = None                         # the line being typed in, and the texts that stand there
         set_role(self, "unit")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # Tab goes from number to number, a unit can also be typed
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         self.clicked.connect(self.open)
+        QtWidgets.QApplication.instance().focusChanged.connect(self._follow)
         self.show_unit("")
+
+    def _follow(self, _, now):
+        """Leave the focus in the line being typed in when this is clicked. Without the proxy Qt hands it to the parent, and the
+        number would go into the file before a unit is picked for it."""
+        line = isinstance(now, QtWidgets.QLineEdit) and now.window() is self.window()
+        self.setFocusProxy(now if line else None)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus if line else Qt.FocusPolicy.NoFocus)
 
     def show_unit(self, unit, numbers=(), able=True, tip=""):
         """``numbers`` stand in the field now. ``able`` off is for a formula, whose units are written inside it."""
+        listed = self._offered(unit)
+        able = able and (self.free or bool(listed))
         self.unit, self.numbers = unit, list(numbers)
         shown = units.pretty(unit or self.si) or (self.NONE if able else "")
         self.setText(f"{shown} \u25be" if able else shown)
         self.setEnabled(able)
-        self.setToolTip(tip or ("Click for other units, or type one after the number, as in 5 "
-                                + units.pretty(units.offered(self.si)[1] if len(units.offered(self.si)) > 1 else "mm") + "."
-                                if able else "A formula is worked out in SI units. Write units inside it, as in 2[mm]*n."))
+        self.setToolTip(tip or (f"Click for other units, or type one after the number, as in 5 {units.pretty((listed[1:] or ['mm'])[0])}."
+                                if able else "" if not listed else
+                                "A formula is worked out in SI units. Write units inside it, as in 2[mm]*n."))
 
-    def _add(self, menu, unit, numbers, convert):
+    def _offered(self, now=""):
+        """The units of the list, the SI unit first, and the one in use if it is another."""
+        si = self.si
+        if self.free:
+            si = units.measure(units.dimension(now))[1] if now and units.dimension(now) else ""
+        listed = [u for u in units.offered(si) if not (self.step and u in units.OFFSET_UNITS)]
+        return listed if not now or units.shown(now) in listed else [*listed, units.shown(now)]
+
+    def _add(self, menu, unit, numbers, now, convert):
         text = units.pretty(unit) if unit else self.NONE
+        first = "" if self.free else next(iter(units.offered(self.si)), "")
         a = menu.addAction(f"{', '.join(n for n in numbers if n)} {text}" if any(numbers) else text)
-        plain = "" if unit == self._first() and not self.free else unit
-        a.setData((plain, convert))
         a.setCheckable(not convert)
-        a.setChecked(not convert and plain == ("" if self.unit == self._first() and not self.free else self.unit))
-        a.triggered.connect(lambda _=False: self.picked.emit(plain, convert))
-
-    def _first(self):
-        return next(iter(units.offered(self.si)), "")
+        a.setChecked(not convert and unit == (units.shown(now) or first))
+        a.triggered.connect(lambda _=False: self.picked.emit("" if unit == first else unit, convert))
 
     def choices(self):
         """The list for the unit and the numbers that stand in the field now, also those still being typed."""
-        texts = self.typing() if self.typing else None
-        got = entry.shared([entry.typed(t, None if self.free else self.si, self.unit) for t in texts],
-                           None if self.free else self.si) if texts else None
+        numbers, now = self.numbers, self.unit
+        texts, si = self.typing() if self.typing else None, None if self.free else self.si
+        got = entry.shared(entry.typed_together(texts, si, now), si) if texts else None
         if got:
-            self.numbers, self.unit = got[0], self.unit if not any(got[0]) else got[1]
+            numbers, now = got[0], got[1] if any(got[0]) else now
         menu = QtWidgets.QMenu(self.owner() if self.owner else self)
-        menu.setToolTipsVisible(True)
-        si = self.si
-        if self.free:
-            self._add(menu, "", self.numbers, False)
-            si = units.measure(units.dimension(self.unit))[1] if self.unit and units.dimension(self.unit) else ""
-        listed = units.offered(si, self.unit)
-        for u in listed:
-            self._add(menu, u, self.numbers, False)
-        now = self.unit or si
-        others = [u for u in listed if units.tidy(u) != units.tidy(now) and entry.convertible(now, u)]
-        if any(self.numbers) and others:
+        listed = self._offered(now)
+        for u in ["", *listed] if self.free else listed:
+            self._add(menu, u, numbers, now, False)
+        now = now or ("" if self.free else self.si)
+        others = [u for u in listed if u != units.shown(now) and entry.convertible(now, u)]
+        if any(numbers) and others:
             menu.addSeparator()
             sub = menu.addMenu("Convert, same size")
             for u in others:
                 try:
-                    self._add(sub, u, entry.change(self.numbers, now, u, True), True)
+                    self._add(sub, u, entry.change(numbers, now, u, True), now, True)
                 except (ExprError, ArithmeticError, ValueError):
                     pass
         if self.free:
@@ -334,7 +344,7 @@ class UnitButton(QtWidgets.QToolButton):
             for what, unit in PARAMETER_UNITS:
                 sub = menu.addMenu(what)
                 for u in units.offered(unit):
-                    self._add(sub, u, self.numbers, False)
+                    self._add(sub, u, numbers, now, False)
         return menu
 
     def open(self):
@@ -510,6 +520,21 @@ class NamesEdit(QtWidgets.QWidget):
         return [self.line] if self.line is not None else []
 
 
+class _Cells(QtWidgets.QTableWidget):
+    """A table in which Tab goes from one cell that can be typed in to the next."""
+
+    def moveCursor(self, action, modifiers):
+        to, go = super().moveCursor(action, modifiers), QtWidgets.QAbstractItemView.CursorAction
+        if action in (go.MoveNext, go.MovePrevious) and to.isValid():
+            step, n, wide = 1 if action == go.MoveNext else -1, to.row() * self.columnCount() + to.column(), self.columnCount()
+            while 0 <= n < self.rowCount() * wide:
+                it = self.item(*divmod(n, wide))
+                if it is not None and it.flags() & Qt.ItemFlag.ItemIsEditable:
+                    return self.model().index(*divmod(n, wide))
+                n += step
+        return to
+
+
 class NameTable(QtWidgets.QWidget):
     """A small table keyed by the name in its first column, with add and remove. A new row has no name until
     one is typed, and nothing is reported for it before that."""
@@ -524,10 +549,11 @@ class NameTable(QtWidgets.QWidget):
         self.unit_col = list(headers).index("Unit") if "Unit" in headers else None
         self.read_only, self._keys, self._filling = {*read_only, self.unit_col} - {None}, [], False
         widths = {**({self.unit_col: 74} if self.unit_col else {}), **(widths or {})}
+        self.unit_width = widths.get(self.unit_col, 0)
         box = QtWidgets.QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(4)
-        t = self.table = QtWidgets.QTableWidget(0, len(headers))
+        t = self.table = _Cells(0, len(headers))
         t.setHorizontalHeaderLabels(list(headers))
         t.verticalHeader().hide()
         t.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -625,6 +651,7 @@ class NameTable(QtWidgets.QWidget):
 
     def set_units(self, shown):
         """Fill the unit column from {name: (SI unit or None for any, unit, numbers, able)}."""
+        wide = self.unit_width
         for r, key in enumerate(self._keys):
             if key not in shown:
                 self.table.removeCellWidget(r, self.unit_col)
@@ -642,10 +669,12 @@ class NameTable(QtWidgets.QWidget):
                 self.table.setCellWidget(r, self.unit_col, b)
             b.si, b.free = si or "", si is None
             b.show_unit(unit, numbers, able)
+            wide = max(wide, b.fontMetrics().horizontalAdvance(b.text()) + 12)
+        self.table.setColumnWidth(self.unit_col, min(wide, 104))
 
     def _editor(self):
-        """The line that is open for typing in the table, or None."""
-        return next(iter(self.table.viewport().findChildren(QtWidgets.QLineEdit)), None)
+        """The line that is open for typing in the table, or None. One that was closed is there for a moment longer."""
+        return next((e for e in self.table.viewport().findChildren(QtWidgets.QLineEdit) if e.isVisible()), None)
 
     def _typing(self, key):
         """The value of a row that is open for typing now, as a list of one text, or None."""
@@ -781,7 +810,7 @@ class SpeciesEdit(QtWidgets.QWidget):
         else:
             new[name].pop(key, None)
         self.committed.emit(new)
-        self.put(self.value)                                    # typed another way, but the same value in the file
+        QtCore.QTimer.singleShot(0, self, lambda: self.put(self.value))     # the cell shows what was made of it once it is closed
 
     def _rename(self, old, name):
         if not is_name(name) or name in self.value or name in TAKEN:
@@ -890,7 +919,7 @@ class ParamForm(QtWidgets.QWidget):
                            Qt.AlignmentFlag.AlignTop if p.kind == "names" else Qt.AlignmentFlag.AlignVCenter)
             if unit and p.kind in ("expr", "vector") and units.offered(unit):
                 grid.addWidget(ed, r, 1)
-                u = self._units[p.name] = UnitButton(unit)
+                u = self._units[p.name] = UnitButton(unit, step=p.measure == "difference")
                 u.setObjectName(f"unit:{p.name}")
                 u.owner = lambda ed=ed, u=u: next((w for w in ed.lines() if w.hasFocus()), u)
                 u.typing = lambda key=p.name: self._texts(key)
@@ -1091,7 +1120,7 @@ class ParamForm(QtWidgets.QWidget):
         now = self._units[p.name].unit if p.name in self._units else ""
         if p.kind == "vector" and self._editors[p.name].listed:
             if p.name in self._units:                           # a list may hold plain numbers, which stay numbers
-                raw = entry.neat([entry.typed(as_text(t), p.unit, now) for t in raw])
+                raw = entry.neat(entry.typed_together([as_text(t) for t in raw], p.unit, now))
                 raw = split_items(", ".join(raw))
             return list(raw) or None
         if p.kind in ("vector", "names"):
@@ -1750,16 +1779,22 @@ class FormPanel(QtWidgets.QScrollArea):
                     table.set_problem(f"{name} needs a value. Use Remove to take it out.")
                 else:
                     self._write((*base, name), empty)
-                return
+                return later()
             table.set_problem(None)
             texts, build = parts(text)
-            read = [entry.typed(t, si_of(name), table.unit(name)) for t in texts]
-            new = text if read == [t.strip() for t in texts] else build(read)
-            if not self._write((*base, name), new) or new == raw().get(name):
-                fill()                                          # typed in another way, but nothing changed in the file
+            read = entry.typed_together(texts, si_of(name), table.unit(name))
+            self._write((*base, name), text if read == [t.strip() for t in texts] else build(read))
+            later()
+
+        def later():
+            """Show what the file has now. The cell is still open while its text is handed over, and keeps it until it is closed."""
+            fill()
+            QtCore.QTimer.singleShot(0, table, fill)
 
         def pick(name, to, convert):
             texts, build = parts(table.text(name, table.unit_col - 1))
+            if not any(t.strip() for t in texts):               # a cleared cell: the number in the file stays
+                return later()
             try:
                 new = entry.repick(texts, si_of(name), table.unit(name), to, convert)
             except (ExprError, ArithmeticError, ValueError):
@@ -1773,17 +1808,12 @@ class FormPanel(QtWidgets.QScrollArea):
         fill()
 
     def _unit_of(self, name):
-        """The SI unit of a dimension of the shape or of a parameter, as far as its value tells. '' when it is a plain number."""
-        geo = self._get(("geometry",), {})
+        """The SI unit of what a sweep replaces, None where its value does not tell."""
+        from ..dimensions import unit_of
         try:
-            dims = {p.name: p.unit for p in schema().geometry_params(as_text(geo.get("template")))}
-            if name in dims:
-                return dims[name]
-            from ..dimensions import Names
-            m = Names(self.document.spec or {})(name)
-            return units.measure(m.dim)[1] if m.sure else ""
+            return unit_of(self.document.spec or {}, name)
         except Exception:                                       # noqa: BLE001  (odd text in the file)
-            return ""
+            return None
 
     def _table_target(self, path, table):
         """Problems under ``path`` go under the table, with a mark on the row they belong to."""

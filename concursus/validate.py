@@ -437,7 +437,6 @@ class _Check:
             self.params[name] = value
             self.broken.discard(name)
         self.clean["parameters"] = dict(self.params)
-        self.units(under=("parameters",))
 
     def geometry(self):
         geo = self.spec.get("geometry")

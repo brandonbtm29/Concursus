@@ -142,6 +142,8 @@ def read(text):
         sign = 1.0
         while peek() in (("sign", "-"), ("sign", "+")):
             sign *= -1.0 if take()[1] == "-" else 1.0
+        if peek() == ("sign", "("):                                 # m^-(1/2)
+            return sign * exponent()
         kind, value = peek()
         if kind != "number":
             raise unclear
@@ -188,7 +190,10 @@ def read(text):
                 f, d = f * g, times(d, e)
             else:
                 return f, d
-    out = product()
+    try:
+        out = product()
+    except (ArithmeticError, TypeError):                            # [m/0], [km^999]
+        raise unclear from None
     if at != len(todo) or not math.isfinite(out[0]) or not all(map(math.isfinite, out[1])):
         raise unclear
     return out
@@ -228,8 +233,9 @@ def dimension(text):
 
 
 def same(a, b):
-    """Whether two dimensions measure the same, an angle counting as a plain number."""
-    return a[:-1] == b[:-1]
+    """Whether two dimensions measure the same, an angle counting as a plain number. Powers may differ by a little: three
+    times 1/3 is not quite 1, and fitted formulas are often written with 0.33 for a third."""
+    return all(abs(x - y) < 0.03 for x, y in zip(a[:-1], b[:-1]))
 
 
 def is_pure(d):
@@ -312,7 +318,7 @@ for _what, _si, _others in MEASURES:
 def measure(dim, unit=""):
     """(what it is, SI unit, other common units) for a dimension. A dimension without a name of its own has '' for a name.
     ``unit`` picks among the names of one dimension: J/cm^3 is an energy per volume and MPa a pressure."""
-    unit = shown(unit)
+    unit, dim = shown(unit), tuple(round(x) + 0.0 if abs(x - round(x)) < 0.03 else round(x, 3) for x in dim)
     hit = next(((w, s, tuple(o.split())) for w, s, o in MEASURES if unit and unit in (s, *o.split())), None) or _BY_DIM.get(dim)
     if hit is None and dim[-1]:                                 # 1/(m*rad) and the like: the angle is a number
         hit = _BY_DIM.get((*dim[:-1], 0.0))
@@ -341,7 +347,7 @@ def spell(dim):
 
 def offered(unit, current=""):
     """The units to choose from for a setting with this SI unit, the SI unit first. Nothing for a setting without one.
-    ``current`` is added when it is not among them."""
+    ``current`` is added when it is not among them, in the spelling a model file takes."""
     dim = dimension(unit)
     if not unit or dim is None:
         return []
@@ -350,14 +356,16 @@ def offered(unit, current=""):
     si = text if text in listed else next((s for s in listed if read(s) == read(text)), None) or measure(dim)[1]
     others = next((o.split() for _, s, o in MEASURES if s == si), [])
     out = [si, *others]
-    if current and all(read(current)[0] != read(u)[0] or (current in OFFSET_UNITS) != (u in OFFSET_UNITS) for u in out):
-        out.append(tidy(current))
+    if current and shown(current) not in out:
+        out.append(shown(current))
     return out
 
 
 def shown(unit):
     """A unit in the spelling a model file takes, W/(m K) as W/(m*K) and kg/m3 as kg/m^3."""
-    s = re.sub(r"(?<=[A-Za-z])(?=\d)", "^", tidy(unit or ""))
+    s = re.sub(r"\s*([*/^])\s*", r"\1", tidy(unit or ""))             # W / m^2: the spaces beside a sign mean nothing
+    s = re.sub(r"\(\s+|\s+\)", lambda m: m.group().strip(), s)
+    s = re.sub(r"(?<![\d.][eE])(?<=[A-Za-z])(?=\d)", "^", s)
     return re.sub(r"\s+", "*", s)
 
 

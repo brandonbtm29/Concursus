@@ -54,6 +54,8 @@ sweeps:
     ("2*25", "m", "mm", "(2*25)[mm]"), ("1/3", "m", "mm", "(1/3)[mm]"), ("2*25", "m", "", "2*25"),
     ("20+5", "K", "degC", "25[degC]"),
     ("W/2", "m", "mm", "W/2"), ("2*W+3[mm]", "m", "cm", "2*W+3[mm]"), ("", "m", "mm", ""),
+    ("5 W / m^2", "W/m2", "", "5[W/m^2]"), ("5 W / (m^2 K)", "W/(m2 K)", "", "5[W/(m^2*K)]"), ("(-2)^0.5", "m", "mm", "(-2)^0.5"),
+    ("5 m/0", "m", "", "5 m/0"),
     ("25 kg", "m", "", "25[kg]"), ("25 bananas", "m", "", "25[bananas]"), ("1e-3 m", "m", "", "1e-3[m]"),
 ])
 def test_what_a_typed_text_means(text, si, beside, means):
@@ -65,7 +67,8 @@ def test_what_a_typed_text_means(text, si, beside, means):
     (["5[mm/s]", "0"], "m/s", (["5", "0"], "mm/s")), (["0", "0"], "m/s", (["0", "0"], "")),
     (["5[mm]", "5[cm]"], "m", None), (["5[mm]", "5"], "m", None), (["25[kg]"], "m", None), (["W/2"], "m", None),
     (["20[degC]", "0"], "K", None), (["(1)+(2)"], "m", None), (["(1+2)[mm]"], "m", (["1+2"], "mm")),
-    (["2[mg/L]"], "mol/m3", (["2"], "mg/L")),
+    (["2[mg/L]"], "mol/m3", (["2"], "mg/L")), (["2[cm/s]", "0[mm/s]"], "m/s", (["2", "0"], "cm/s")),
+    (["20[degC]", "0[K]"], "K", None), (["0[mm]", "0"], "m", (["0", "0"], "mm")), (["5[mm]", "0[kg]"], "m", None),
 ])
 def test_the_number_and_the_unit_shown_for_a_text(texts, si, shown):
     assert entry.shared(texts, si) == shown
@@ -80,6 +83,15 @@ def test_the_number_and_the_unit_shown_for_a_text(texts, si, shown):
 ])
 def test_picking_a_unit_keeps_the_number_and_converting_keeps_the_size(texts, si, beside, to, convert, become):
     assert entry.repick(texts, si, beside, to, convert) == become
+
+
+@pytest.mark.parametrize("texts, beside, means", [
+    (["20", "30", "40 mm"], "", ["20[mm]", "30[mm]", "40[mm]"]), (["20", "30", "40 cm"], "mm", ["20[cm]", "30[cm]", "40[cm]"]),
+    (["20", "30[mm]"], "", ["20", "30[mm]"]), (["20 mm", "3 cm", "4"], "", ["20[mm]", "3[cm]", "4"]),
+    (["W", "30 mm"], "", ["W", "30[mm]"]), (["20", "30"], "mm", ["20[mm]", "30[mm]"]),
+])
+def test_a_unit_after_a_list_stands_for_all_of_it(texts, beside, means):
+    assert entry.typed_together(texts, "m", beside) == means
 
 
 @pytest.mark.parametrize("text", ["1[mm]:5[mm]:9", "log:1e-3:1:4", "1:5:3"])
@@ -115,8 +127,16 @@ def window():
     panel.close()
 
 
+def settle():
+    """Let the window finish. A cell is closed, stored and shown again in steps, and each needs its own turn on a slow computer."""
+    for _ in range(6):
+        QtTest.QTest.qWait(5)
+
+
 def at(window, path, name):
     window[0].select(path)
+    window[1].activateWindow()
+    settle()
     return window[1].page.findChild(forms.UnitButton, f"unit:{name}")
 
 
@@ -189,8 +209,7 @@ def test_a_number_still_being_typed_goes_into_the_file_with_the_unit_picked(wind
     b = at(window, RIGHT, "h")
     write(line(window, "h"), "0.7")
     assert listed(b.choices())[1].startswith("0.7 ")            # the list shows the number that stands there now
-    to = listed(b.choices())[1]
-    pick(b, to)
+    pick(b, listed(b.choices())[1])
     assert doc.undo_stack.count() == 1 and line(window, "h").text() == "0.7"
     assert doc.get((*RIGHT, "h")).startswith("0.7[")
 
@@ -289,3 +308,135 @@ def test_a_page_with_units_fits_the_column(window, app):
         window[0].select(path)
         app.processEvents()
         assert window[1].page.minimumSizeHint().width() <= 372, path
+
+
+# ---- with the mouse and the keyboard
+def click(w):
+    QtTest.QTest.mouseClick(w, Qt.MouseButton.LeftButton)
+    settle()
+    return QtWidgets.QApplication.activePopupWidget()
+
+
+def choose(menu, text):
+    a = next(a for a in menu.actions() if a.text() == text)
+    QtTest.QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(a).center())
+    settle()
+
+
+def open_cell(t, row, text, col=1):
+    """Start typing in a cell. Returns its editor."""
+    t.table.setFocus()
+    t.table.setCurrentCell(row, col)
+    t.table.editItem(t.table.item(row, col))
+    settle()
+    write(t._editor(), text)
+    return t._editor()
+
+
+def test_the_list_opens_on_the_first_click_while_a_field_is_typed_in(window, app):
+    doc, panel = window
+    b = at(window, ("geometry",), "H")
+    write(line(window, "H"), "12")
+    menu = click(b)
+    assert menu is not None and doc.get(("geometry", "params", "H")) == "10[mm]"
+    choose(menu, "12 cm")
+    assert doc.get(("geometry", "params", "H")) == "12[cm]" and doc.undo_stack.count() == 1
+
+
+@pytest.mark.parametrize("path, name, row, file", [
+    (("parameters",), "W_plate", 0, ("parameters", "W_plate")), (("mesh",), "left", 0, ("mesh", "refine", "left")),
+    (("physics", 0), "T", 0, ("physics", 0, "initial", "T")), (("physics", 1), "A", 0, ("physics", 1, "species", "A", "D")),
+])
+def test_the_list_opens_on_the_first_click_while_a_cell_is_typed_in(window, path, name, row, file):
+    doc, panel = window
+    b = at(window, path, name)
+    before = doc.get(file)
+    t = next(t for t in panel.page.findChildren(forms.NameTable) if t.isAncestorOf(b))
+    open_cell(t, row, "55")
+    menu = click(b)
+    assert menu is not None and doc.get(file) == before
+    choose(menu, listed(menu)[1])
+    assert str(doc.get(file)).startswith("55[") and doc.undo_stack.count() == 1
+
+
+def test_looking_at_the_list_changes_nothing(window):
+    doc, panel = window
+    b = at(window, ("geometry",), "H")
+    write(line(window, "H"), "3 cm")
+    menu = click(b)
+    assert "3 cm" in listed(menu)
+    QtTest.QTest.keyClick(menu, Qt.Key.Key_Escape)
+    enter(line(window, "H"), "12")
+    assert doc.get(("geometry", "params", "H")) == "12[mm]"
+
+
+def test_a_cleared_cell_keeps_the_number_in_the_file(window):
+    doc = window[0]
+    b = at(window, ("parameters",), "W_plate")
+    t = table(window, "parameters")
+    QtTest.QTest.keyClick(open_cell(t, 0, ""), Qt.Key.Key_Return)
+    settle()
+    assert "needs a value" in t.problem.text() and t.table.item(0, 1).text() == "40"
+    open_cell(t, 0, "")
+    pick(b, next(x for x in listed(b.choices()) if x.endswith("cm")))
+    assert doc.get(("parameters", "W_plate")) == "40[mm]"
+
+
+def test_a_list_typed_with_one_unit_is_shown_as_it_was_stored(window):
+    doc = window[0]
+    at(window, ("sweeps", "s1"), "W_plate")
+    t = table(window, "sweep")
+    for text, stored, shown in (("20, 30, 40 cm", "20[cm], 30[cm], 40[cm]", "20, 30, 40"), ("20:40 mm:3", "20[mm]:40[mm]:3", "20:40:3")):
+        QtTest.QTest.keyClick(open_cell(t, 0, text), Qt.Key.Key_Return)
+        settle()
+        assert doc.get(("sweeps", "s1", "parameters", "W_plate")) == stored and t.table.item(0, 1).text() == shown
+
+
+def test_a_fault_elsewhere_does_not_change_what_a_starting_value_means(window):
+    doc = window[0]
+    doc.set(("materials", "all"), "watr")
+    b = at(window, ("physics", 0), "T")
+    assert b.text() == "\u00b0C \u25be" and listed(b.choices()) == ["25 K", "25 \u00b0C", "25 \u00b0F"]
+    t = next(t for t in window[1].page.findChildren(forms.NameTable) if t.isAncestorOf(b))
+    QtTest.QTest.keyClick(open_cell(t, 0, "30"), Qt.Key.Key_Return)
+    settle()
+    assert doc.get(("physics", 0, "initial", "T")) == "30[degC]"
+
+
+def test_a_button_that_can_be_clicked_has_a_list(window):
+    doc = window[0]
+    doc.set(("parameters", "W_plate"), "0.04")
+    doc.set(("sweeps", "s1", "parameters"), {"W_plate": "1:2:3", "H": "1:2:3", "mesh.h": "1:2:3", "n": "2,4", "physics.0.Q": "1,2"})
+    for name in ("W_plate", "H", "mesh.h", "n", "physics.0.Q"):
+        b = at(window, ("sweeps", "s1"), name)
+        assert b.isEnabled() == bool(listed(b.choices())), name
+    assert at(window, ("sweeps", "s1"), "mesh.h").text() == "m \u25be"
+
+
+def test_tab_goes_from_number_to_number_in_a_table(window):
+    at(window, ("physics", 1), "A")
+    t = window[1].page.findChild(forms.SpeciesEdit).table
+    open_cell(t, 0, "2e-9")
+    seen = []
+    for _ in range(4):
+        QtTest.QTest.keyClick(t._editor(), Qt.Key.Key_Tab)
+        settle()
+        seen.append((t.table.currentRow(), t.table.currentColumn()))
+    assert seen == [(0, 3), (0, 4), (1, 0), (1, 1)]
+
+
+def test_a_temperature_step_is_not_offered_in_degrees(window):
+    doc = window[0]
+    doc.set(("physics", 1), {"type": "solid", "relax_g": [0.3], "relax_tau": [5], "shift": "wlf", "C1": 17.4, "C2": "51.6[K]", "T0": 300})
+    b = at(window, ("physics", 1), "C2")
+    assert listed(b.choices()) == ["51.6 K"]
+
+
+def test_the_unit_in_use_is_in_the_list(window):
+    doc = window[0]
+    doc.set(("physics", 1, "boundaries"), {"left": {"type": "concentration", "species": "A", "c": "5[mg/L]"}})
+    b = at(window, ("physics", 1, "boundaries", "left"), "c")
+    assert [a.text() for a in b.choices().actions() if a.isChecked()] == ["5 mg/L"]
+    doc.set(("parameters", "n"), "10[percent]")
+    b = at(window, ("parameters",), "n")
+    assert [a.text() for a in b.choices().actions() if a.isChecked()] == ["10 percent"]

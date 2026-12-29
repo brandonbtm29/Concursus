@@ -9,7 +9,7 @@ _HERE = Path(__file__).parent
 def _scan():
     out = {}
     for f in sorted(_HERE.glob("*.yaml")):
-        spec = _yload(f.read_text())
+        spec = _yload(f.read_text(encoding="utf-8"))
         out[f.stem] = {"title": spec.get("name", f.stem), "notes": spec.get("notes", ""),
                        "physics": [p["type"] for p in spec.get("physics", [])], "file": f}
     return out
@@ -19,4 +19,4 @@ EXAMPLES = _scan()
 
 
 def example(name) -> dict:
-    return _yload(EXAMPLES[name]["file"].read_text())
+    return _yload(EXAMPLES[name]["file"].read_text(encoding="utf-8"))

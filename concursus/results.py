@@ -202,7 +202,7 @@ class Result:
         import yaml
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "model.yaml").write_text(yaml.safe_dump(self.model.spec, sort_keys=False, allow_unicode=True))
+        (folder / "model.yaml").write_text(yaml.safe_dump(self.model.spec, sort_keys=False, allow_unicode=True), encoding="utf-8")
         rates = [r for r in self.rates if r is not None]
         np.savez_compressed(folder / "states.npz", times=np.array(self.times), states=np.array(self.states),
                             a0=np.array([r[0] for r in rates]), hist=np.array([r[1] for r in rates]),
