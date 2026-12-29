@@ -19,10 +19,33 @@ A unit belongs to the one quantity right before it.
 | `(2[mm])^2` | four square millimetres |
 | `2[mm]^2` | refused, because it can be read both ways |
 
-`degC` and `degF` need a plain number in front. For a temperature difference write `5[K]`, because `5[degC]` is 278.15 K.
+`degC` and `degF` need a plain number in front. For a temperature difference write `5[K]`, because `5[degC]` is 278.15 K. `20[degC] + 5[degC]` is therefore refused.
+
+### A unit has to fit
+
+A unit that cannot be right for its setting is refused before anything is meshed, in `concursus check`, in a run and in the window:
+
+```
+error at geometry.params.W: 25[kg] is a mass. Width takes a length in m.
+```
+
+The program works out what a whole formula measures, so `P/A` with `P: 100[W]` and `A: 4[cm^2]` fits a heat flux, and `P` alone does
+not. Adding a length to a time is refused too. What it cannot know, it lets through or only warns about:
+
+| You write for a heat flux | What happens |
+|---|---|
+| `100` | taken as 100 W/m² |
+| `P/A` | fits |
+| `P` | refused: a power |
+| `P/0.25` | a warning: it fits only if 0.25 is an area. Write `P/0.25[m^2]` |
+| `100*x` | let through. Nothing in it has a unit |
+
+A few settings have no fixed unit and are not checked: the Freundlich constant `Kf`, and the general equation and the local rate
+equation, whose field can be anything. Species and beds count in mol. If you work in mass, as in `5[mg/L]`, you get one warning,
+because every amount in the model then has to be in kg. Mass in one setting of a bed and mol in another is refused.
 
 Some units are not what you might guess: `M` is mol/L, `P` is poise, `C` is coulomb, `F` is farad and `T` is tesla. The
-minute is `min` and the hour is `h`.
+minute is `min` and the hour is `h`. You can also write `µm`, `m²`, `°C` and `%`.
 
 ## Names you can use
 

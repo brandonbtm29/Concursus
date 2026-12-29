@@ -64,7 +64,9 @@ EXPRESSIONS
 
 Numbers may carry units in brackets: 3[mm], 25[degC], 2[mL/min], 2[h]. Everything is converted
 to SI. A unit belongs to the quantity right before it, so 1/5[mm] is 1/(5 mm). Write 2[mm^2] or
-(2[mm])^2, never 2[mm]^2. Use ^ for powers. Available: field names (T, p, u, v, w, c, V, ...), x y z (r z in
+(2[mm])^2, never 2[mm]^2. A unit that cannot fit its setting is refused: 25[kg] for a length, or P: 100[W] for
+a flux in W/m^2. A plain number is SI and is never refused. A step in temperature is 5[K], not 5[degC].
+Use ^ for powers. Available: field names (T, p, u, v, w, c, V, ...), x y z (r z in
 axisymmetric models), t for time, your parameters, the geometry's dimensions, material properties
 as mat.k, mat.rho ..., derived quantities listed by `describe` (speed, shear_rate, Q_joule, mises,
 ...), constants R_gas F_const eps0 mu0 sigma_sb g_const pi, functions sin cos exp log sqrt abs min

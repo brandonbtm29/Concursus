@@ -233,9 +233,9 @@ class Result:
     @classmethod
     def load(cls, folder, backend=None):
         from .backends import get_backend
-        from .model import Model
+        from .model import Model, load_spec
         folder = Path(folder)
-        model = Model.load(folder / "model.yaml")
+        model = Model(load_spec(folder / "model.yaml"), check_units=False)     # what an older version ran can still be read
         data = np.load(folder / "states.npz")
         transient = len(data["a0"]) > 0
         system = get_backend(backend or model.spec.get("backend", "ngsolve"))(model, transient=transient)

@@ -5,6 +5,7 @@ first. New features are not. If you have a result from before one of these chang
 
 | Since | What changed | Before |
 |---|---|---|
+| 29 Dec 2026 | A unit that cannot fit its setting is refused, such as `25[kg]` for a length or `100[W]` for a heat flux. If it only may be wrong, there is a warning. See [units](expressions.md#a-unit-has-to-fit). | Only the number was used, so 25 kg became **25 m without a message**. |
 | 26 Dec 2026 | The solver takes further steps while one equation of a physics is solved to rounding and another is still far off. Jars with a steep isotherm and little or no pore diffusion now run. | They often stopped with "the time step collapsed" at the first step. |
 | 26 Dec 2026 | With `large: true` the stresses `sxx`, `syy`, ... and `mises` are true stresses, force over the area the part has now. A part that ends below half its volume brings a warning. | They were second Piola-Kirchhoff stresses. For a bar stretched to 1.5 times its length with Poisson's ratio 0.3 the true stress is 2.4 times that. There was no warning. Displacements are the same. |
 | 26 Dec 2026 | `concursus run` and `sweep` warn when the file has a setting that nothing reads, such as a misspelled one, and keep the warning with the result. | Only `concursus check` said so. A run **left the setting out without a word**. |

@@ -11,6 +11,7 @@ window the same list is under Problems.
 | `The material of 'domain' has no property k` | Add the property to the material, or start from a [library material](reference/materials.md) with `base`. |
 | `unknown name 'TT' in the domain 'domain'` | A formula uses a name that is not a field, a parameter or a constant. |
 | `The condition 'flux' has no setting 'q0', so this has no effect` | A misspelled setting. `concursus describe heat` lists the right ones. |
+| `25[kg] is a mass. Width takes a length in m.` | The unit does not fit the setting. If the unit is right, the value is probably in the wrong field. See [units](expressions.md#a-unit-has-to-fit). |
 | a unit is ambiguous, as in `2[mm]^2` | Write `2[mm^2]` or `(2[mm])^2`. See [units](expressions.md). |
 
 ## "Nothing fixes the level of T"

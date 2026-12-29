@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from difflib import get_close_matches
 
-from . import schema
+from . import dimensions, schema
 from .expr import CONSTANTS, ExprError, PyMath, evaluate, names_in, numeric
 from .geometry import COUNTS, PRIMITIVES, TEMPLATES, build_geometry
 from .materials import LIBRARY
@@ -69,7 +69,7 @@ def validate(spec):
         return [Problem((), "This is not a model file, which starts with sections such as geometry and physics.")]
     check = _Check(spec)
     for part in (check.top, check.parameters, check.geometry, check.scalars, check.materials, check.physics,
-                 check.probe, check.expressions, check.mesh, check.study, check.outputs, check.plots, check.sweeps,
+                 check.probe, check.units, check.expressions, check.mesh, check.study, check.outputs, check.plots, check.sweeps,
                  check.finish):
         try:
             part()
@@ -88,7 +88,10 @@ class _NeedsMesh(Exception):
 
 
 class _Probe(Model):
-    """A model that refuses to mesh: whatever needs the mesh is left unchecked."""
+    """A model that refuses to mesh: whatever needs the mesh is left unchecked. ``_Check.units`` looks at the units."""
+
+    def __init__(self, spec, geometry=None):
+        super().__init__(spec, geometry, check_units=False)
 
     @property
     def mesh(self):
@@ -434,6 +437,7 @@ class _Check:
             self.params[name] = value
             self.broken.discard(name)
         self.clean["parameters"] = dict(self.params)
+        self.units(under=("parameters",))
 
     def geometry(self):
         geo = self.spec.get("geometry")
@@ -464,6 +468,8 @@ class _Check:
         for k in geo:
             if k not in used:
                 self.add(("geometry", k), f"The setting '{k}' has no effect on this kind of geometry.", "warning")
+        if len(self.errors(("geometry",))) == before:
+            self.units(under=("geometry",))             # before the shape is built: 25[kg] for a width would be 25 m
         if len(self.errors(("geometry",))) > before:
             return
         self.geo, msg = _geometry(geo, self.params)
@@ -547,6 +553,11 @@ class _Check:
         sel = geo.get("select")
         if sel is not None and not isinstance(sel, dict):
             self.add(("geometry", "select"), "Selections are a list of boundary names with a test each, e.g. inlet: x<1e-6.")
+
+    def units(self, under=None):
+        """Values whose unit does not fit the setting they stand in."""
+        for path, message, level in dimensions.check(self.spec, self.model, under):
+            self.add(path, message, level)
 
     def scalars(self):
         order = self.spec.get("order")

@@ -14,31 +14,12 @@ import operator
 import re
 from functools import lru_cache
 
+from . import units
+
 
 class ExprError(ValueError):
     """A problem in an expression the user typed."""
 
-
-_UNITS = {
-    "m": 1.0, "s": 1.0, "kg": 1.0, "K": 1.0, "A": 1.0, "mol": 1.0, "rad": 1.0,
-    "km": 1e3, "cm": 1e-2, "mm": 1e-3, "um": 1e-6, "nm": 1e-9, "angstrom": 1e-10,
-    "inch": 0.0254, "ft": 0.3048,
-    "min": 60.0, "h": 3600.0, "hr": 3600.0, "day": 86400.0, "ms": 1e-3, "us": 1e-6,
-    "g": 1e-3, "mg": 1e-6, "ug": 1e-9, "ng": 1e-12, "lb": 0.45359237,
-    "mmol": 1e-3, "umol": 1e-6, "nmol": 1e-9, "kmol": 1e3, "M": 1e3, "mM": 1.0,
-    "uM": 1e-3, "nM": 1e-6,
-    "L": 1e-3, "mL": 1e-6, "uL": 1e-9, "gal": 3.785411784e-3,
-    "N": 1.0, "kN": 1e3, "mN": 1e-3, "J": 1.0, "kJ": 1e3, "cal": 4.184, "kcal": 4184.0,
-    "eV": 1.602176634e-19, "W": 1.0, "kW": 1e3, "mW": 1e-3, "MW": 1e6,
-    "Pa": 1.0, "kPa": 1e3, "MPa": 1e6, "GPa": 1e9, "bar": 1e5, "mbar": 1e2,
-    "atm": 101325.0, "psi": 6894.757293168, "P": 0.1, "cP": 1e-3,
-    "V": 1.0, "mV": 1e-3, "kV": 1e3, "ohm": 1.0, "S": 1.0, "mS": 1e-3, "uS": 1e-6,
-    "F": 1.0, "uF": 1e-6, "nF": 1e-9, "pF": 1e-12, "C": 1.0, "T": 1.0, "mT": 1e-3,
-    "H": 1.0, "mH": 1e-3, "uH": 1e-6, "mA": 1e-3, "uA": 1e-6, "kA": 1e3,
-    "Hz": 1.0, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9, "THz": 1e12, "deg": math.pi / 180.0, "percent": 1e-2,
-    "rpm": 2 * math.pi / 60.0, "ppm": 1e-6,
-}
-_OFFSET_UNITS = {"degC": (1.0, 273.15), "degF": (5.0 / 9.0, 459.67 * 5.0 / 9.0)}
 
 CONSTANTS = {
     "pi": math.pi,
@@ -61,41 +42,26 @@ FUNCTIONS = {
 def unit_factor(text: str) -> float:
     """SI factor of a unit such as ``W/(m*K)`` or ``cm^2/s``."""
     try:
-        tree = ast.parse(text.strip().replace("^", "**"), mode="eval").body
-    except SyntaxError as exc:
-        raise ExprError(f"cannot read the unit [{text}]") from exc
-
-    def walk(n):
-        if isinstance(n, ast.Name):
-            if n.id in _UNITS:
-                return _UNITS[n.id]
-            if n.id in _OFFSET_UNITS:
-                return _OFFSET_UNITS[n.id][0]
-            raise ExprError(f"unknown unit '{n.id}'")
-        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
-            return float(n.value)
-        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
-            return -walk(n.operand)
-        if isinstance(n, ast.BinOp):
-            a, b = walk(n.left), walk(n.right)
-            if isinstance(n.op, ast.Mult):
-                return a * b
-            if isinstance(n.op, ast.Div):
-                return a / b
-            if isinstance(n.op, ast.Pow):
-                return a ** b
-        raise ExprError(f"cannot read the unit [{text}]")
-
-    return walk(tree)
+        return units.read(text)[0]
+    except units.UnitError as exc:
+        raise ExprError(str(exc)) from exc
 
 
 _NUM = r"(?:\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)"
 
 
-def _apply_units(s: str) -> str:
+def _apply_units(s: str, keep=False) -> str:
+    """The expression with every unit worked into the number, or with ``keep`` left as ``_unit(value, 'mm')``."""
+    s = re.sub(r"\[([^\[\]]+)\]", lambda m: f"[{units.tidy(m.group(1))}]", s)
+
     def offset(m):
-        scale, off = _OFFSET_UNITS[m.group(2)]
-        return f"({float(m.group(1)) * scale + off!r})"
+        number, minus = m.group(1), ""
+        if number.startswith("-") and re.search(r"[\w.)\]]\s*$", s[:m.start()]):     # 30[degC]-20[degC] takes one from the other
+            number, minus = number[1:], "-"
+        if keep:
+            return f"{minus}_unit({number}, '{m.group(2)}')"
+        scale, off = units.OFFSET_UNITS[m.group(2)]
+        return f"{minus}({float(number) * scale + off!r})"
 
     text = s
     s = re.sub(rf"(?<![\w.])(-?{_NUM})\s*\[(degC|degF)\]", offset, s)
@@ -106,7 +72,8 @@ def _apply_units(s: str) -> str:
             raise ExprError(f"'{text}' can be read two ways: write the power inside the unit, as in 2[mm^2], or put brackets "
                             "around the quantity, as in (2[mm])^2")
         a = _operand(s, m.start())
-        s = f"{s[:a]}({s[a:m.start()]}*({unit_factor(m.group(1))!r})){s[m.end():]}"
+        factor = unit_factor(m.group(1))
+        s = s[:a] + (f"_unit({s[a:m.start()]}, '{m.group(1)}')" if keep else f"({s[a:m.start()]}*({factor!r}))") + s[m.end():]
     return s
 
 
@@ -132,8 +99,9 @@ def _operand(s: str, end: int) -> int:
 
 
 @lru_cache(maxsize=4096)
-def parse(text: str) -> ast.AST:
-    s = _apply_units(str(text).strip())
+def parse(text: str, keep=False) -> ast.AST:
+    """The syntax tree of an expression. With ``keep`` its units stay in it, as calls ``_unit(value, 'mm')``."""
+    s = _apply_units(str(text).strip(), keep)
     s = re.sub(r"\bif\s*\(", "where(", s).replace("^", "**")
     if not s:
         raise ExprError("empty expression")
