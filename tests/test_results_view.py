@@ -212,26 +212,27 @@ def test_a_new_time_never_leaves_an_empty_pane(solved):
 def test_a_new_pane_is_drawn_once(solved, monkeypatch):
     """At its final size: the zoom tools above it and the panes beside it have their places before that."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
-    sizes, draw = [], FigureCanvasAgg.draw
-    monkeypatch.setattr(FigureCanvasAgg, "draw", lambda self: (sizes.append((self.width(), self.height())), draw(self))[1])
-    w, _ = workspace(solved["moving"])
-    w.set_result(solved["moving_result"])
-    w.show()
-    for mode in ("1", "4", "2h", "1"):
-        w.set_layout(mode)
-        drawn(w)
-        for _ in range(3):
-            QtWidgets.QApplication.processEvents()
-        sizes.clear()
-        w.set_layout("2v" if mode != "2v" else "1")             # another layout first, so that this one is new
-        drawn(w)
-        QtWidgets.QApplication.processEvents()
-        sizes.clear()
+    drawings, draw = [], FigureCanvasAgg.draw
+    size = lambda canvas: (id(canvas), canvas.width(), canvas.height())                         # noqa: E731
+    monkeypatch.setattr(FigureCanvasAgg, "draw", lambda self: (drawings.append(size(self)), draw(self))[1])
+
+    def show(mode):
         w.set_layout(mode)
         panes = drawn(w)
         for _ in range(3):
             QtWidgets.QApplication.processEvents()
-        assert sizes == [(p.canvases[0].width(), p.canvases[0].height()) for p in panes], mode
+        return panes
+
+    w, _ = workspace(solved["moving"])
+    w.set_result(solved["moving_result"])
+    w.show()
+    for height in (700, 701):                                   # rows of equal height, and of heights that differ by one
+        w.resize(1280, height)
+        for mode in ("1", "4", "2h"):
+            show("2v")                                          # another layout first, so that this one is new
+            drawings.clear()
+            panes = show(mode)
+            assert sorted(drawings) == sorted(size(p.canvases[0]) for p in panes), (height, mode)     # in any order
     w.close()
 
 
