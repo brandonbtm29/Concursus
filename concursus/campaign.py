@@ -269,19 +269,79 @@ def delete_run(folder):
         folder.parent.rmdir()
 
 
+NOT_THE_ANSWER = ("name", "notes", "plots", "sweeps")          # sections that do not change what is solved
+_leaves_read = {}
+
+
+def _leaves(value, path=()):
+    """{path: value} of every single setting in a model file."""
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else None
+    if items is None:
+        return {path: value}
+    out = {}
+    for k, v in items:
+        out.update(_leaves(v, (*path, k)))
+    return out
+
+
+def _model_leaves(folder):
+    """The settings of the model saved with a run, or None when nothing was saved."""
+    from .yamlio import load as read
+    file = Path(folder) / "model.yaml"
+    try:
+        key = (str(file), file.stat().st_mtime_ns)
+        if key not in _leaves_read:
+            spec = read(file.read_text(encoding="utf-8"))
+            _leaves_read[key] = _leaves({k: v for k, v in spec.items() if k not in NOT_THE_ANSWER})
+        return _leaves_read[key]
+    except Exception:                                           # noqa: BLE001  (no result, or an odd file)
+        return None
+
+
+def _dotted(path):
+    return "".join(f"[{k}]" if isinstance(k, int) else f".{k}" for k in path).lstrip(".")
+
+
+def edits(runs) -> dict:
+    """{run id: {setting: value}}: how the model file of each run differs from the run before it, None for a
+    setting that is gone. Runs of a sweep are left out, their values say it already, and so are values that were
+    given with the run. A setting goes by its last name, or by its whole path where that would be unclear."""
+    out, before = {}, None
+    for r in sorted(runs, key=lambda r: r.id):
+        now = None if r.sweep else _model_leaves(r.folder)
+        if now is None:
+            continue
+        if before is not None:
+            paths = [p for p in dict.fromkeys([*now, *before]) if now.get(p) != before.get(p) or (p in now) != (p in before)]
+            names = [next((str(k) for k in reversed(p) if not isinstance(k, int)), _dotted(p)) for p in paths]
+            changed = {n if names.count(n) == 1 else _dotted(p): now.get(p) for n, p in zip(names, paths) if n not in r.values}
+            if changed:
+                out[r.id] = changed
+        before = now
+    return out
+
+
+def edits_text(changed, most=4) -> str:
+    """The edits of one run in a line: n = 12, h = 2[mm], and 3 more"""
+    parts = [f"{k} removed" if v is None else f"{k} = {v:.6g}" if isinstance(v, float) else f"{k} = {v}" for k, v in changed.items()]
+    return ", ".join(parts[:most]) + (f" and {len(parts) - most} more" if len(parts) > most else "")
+
+
 def table(model_path, sweep=None) -> list[dict]:
-    """One flat row per run: id, label, status, then the changed values, then the outputs, and 'warning' and
-    'error' when a run has one. Every row has the same keys (None where a run has no such value), which is what a CSV
+    """One flat row per run: id, label, status, then 'changed' when the model file was edited between runs, the
+    changed values, the outputs, and 'warning' and 'error' when a run has one. Every row has the same keys (None where a run has no such value), which is what a CSV
     file or a sweep map needs. With ``sweep`` only the runs of that saved sweep, in sweep order."""
     runs = [r for r in list_runs(model_path) if sweep is None or r.sweep == sweep]
     if sweep is not None:
         runs.sort(key=lambda r: (r.sweep_index or 0, r.id))
-    fixed = ("id", "label", "status", "warning", "error")
+    fixed, edited = ("id", "label", "status", "changed", "warning", "error"), edits(runs)
     names = list(dict.fromkeys([k for r in runs for k in r.values if k not in fixed]
                                + [k for r in runs for k in r.outputs if k not in fixed]))
     rows = []
     for r in runs:
         row = {"id": r.id, "label": r.label, "status": r.status}
+        if edited:
+            row["changed"] = edits_text(edited[r.id]) if r.id in edited else None
         row.update({k: r.values.get(k, r.outputs.get(k)) for k in names})
         if any(x.warnings for x in runs):
             row["warning"] = " ".join(r.warnings) or None

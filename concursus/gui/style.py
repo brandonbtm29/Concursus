@@ -27,6 +27,7 @@ QPushButton:disabled { color: %(off)s; background: %(panel)s; }
 QPushButton:checked { background: %(select)s; border-color: %(navy_soft)s; }
 QPushButton[role="primary"] { background: %(orange)s; border-color: %(orange)s; color: %(navy)s; font-weight: 600; }
 QPushButton[role="quiet"] { border: 0; background: transparent; color: %(navy_soft)s; }
+QPushButton[role="quiet"]:disabled { color: %(off)s; }
 QLineEdit, QComboBox, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox { background: %(paper)s; border: 1px solid %(line)s;
     border-radius: 4px; padding: 4px 6px; selection-background-color: %(select)s; selection-color: %(ink)s; }
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus { border-color: %(orange)s; }

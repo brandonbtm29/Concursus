@@ -476,7 +476,7 @@ output, and a short hash of the model text that was run.
   concursus sweep m.yaml --name flow_and_length          # with keep: true every run is kept
   concursus runs m.yaml                    # one line per run
   concursus runs m.yaml --json             # everything in run.json, and the folder of each run
-  concursus runs m.yaml --table -o runs.csv              # one flat row per run: values, then outputs
+  concursus runs m.yaml --table -o runs.csv              # one flat row per run: edits, values, outputs
   concursus runs m.yaml --table --sweep flow_and_length  # only the runs of one saved sweep
   concursus runs m.yaml --rename 7 "baseline"
   concursus runs m.yaml --delete 3         # removes the folder for good

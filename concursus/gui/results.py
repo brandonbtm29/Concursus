@@ -1167,7 +1167,7 @@ class ResultsWorkspace(QtWidgets.QWidget):
             self.compare = None
         block = QtCore.QSignalBlocker(self.runs)
         self.runs.clear()
-        groups = {}
+        groups, edited = {}, campaign.edits(self._runs)
         if self._memory is not None:
             item = QtWidgets.QTreeWidgetItem(self.runs, [self._memory[1], "", "", ""])
             item.setIcon(0, style.mark("ok"))
@@ -1182,14 +1182,17 @@ class ResultsWorkspace(QtWidgets.QWidget):
                     g.setFirstColumnSpanned(True)
                     g.setExpanded(True)
                 parent = groups[r.sweep]
-            changed = ", ".join(f"{k}={_short(v)}" for k, v in r.values.items())
+            changed = ", ".join([f"{k}={_short(v)}" for k, v in r.values.items()]
+                                + ([campaign.edits_text(edited[r.id])] if r.id in edited else []))
             item = QtWidgets.QTreeWidgetItem(parent, [f"{r.id} {r.label}".strip(), changed, _when(r.started), ""])
             item.setIcon(0, style.mark("warning" if r.warnings and r.status == "done" else STATUS_MARK.get(r.status, "off")))
             item.setData(0, ROLE_ID, r.id)
             item.setData(0, ROLE_LABEL, r.label)
             item.setToolTip(0, f"Run {r.id}, {r.status}, {r.seconds:.3g} s" + (f". {r.error}" if r.error else "")
                             + "".join(f". Warning: {w}" for w in r.warnings))
-            item.setToolTip(1, changed)
+            item.setToolTip(1, "\n".join([f"{k} = {_short(v)}" for k, v in r.values.items()]
+                                         + ([campaign.edits_text(edited[r.id], 40), "compared with the run before it"]
+                                            if r.id in edited else [])))
             item.setToolTip(2, r.started)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
             if (r.folder / "states.npz").exists():

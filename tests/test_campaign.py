@@ -208,3 +208,24 @@ def test_a_result_that_cannot_be_saved_fails_the_run(rod):
             raise ExprError("unknown output kind 'median'")
     run = campaign.finish_run(folder, Odd())
     assert run.status == "failed" and "median" in run.error
+
+
+def test_a_run_says_what_was_edited_since_the_run_before(rod):
+    keep(rod)
+    rod.write_text(ROD.replace("L: 1.0", "L: 2.0").replace("h: 10,", "h: 20,").replace("name: Rod", "name: Long rod"))
+    keep(rod)
+    keep(rod)
+    keep(rod, values={"k_rod": 4.0})
+    runs = campaign.list_runs(rod)
+    assert campaign.edits(runs) == {2: {"L": 2.0, "h": 20}}     # the name changes no answer, a given value is in values
+    rows = campaign.table(rod)
+    assert [r["changed"] for r in rows] == [None, "L = 2, h = 20", None, None] and rows[3]["k_rod"] == 4.0
+    assert campaign.edits_text({"a": None, "b": 1, "c": 2.5, "d": "x", "e": 1, "f": 1}) == "a removed, b = 1, c = 2.5, d = x and 2 more"
+
+
+def test_an_unclear_setting_goes_by_its_whole_path(rod):
+    keep(rod)
+    rod.write_text(ROD.replace("400\n", "410\n").replace("T: T_hot", "T: 390").replace("at: [1.0]", "at: [0.5]").replace("kind: point, expr: T", "kind: point, expr: 2*T"))
+    keep(rod)
+    changed = campaign.edits(campaign.list_runs(rod))[2]
+    assert changed == {"T_hot": 410, "T": 390, "expr": "2*T", "at": 0.5}

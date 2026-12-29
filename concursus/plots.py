@@ -93,7 +93,7 @@ def field(result, expr, index=-1, ax=None, cmap=None, levels=0, mesh=False, arro
         sides = [1, -1]
     if levels:
         for sgn in sides:
-            ax.tricontour(Triangulation(sgn * x, y, C[~bad]), vv, levels=levels, colors="k", linewidths=0.4, alpha=0.6)
+            _visible(ax.tricontour(Triangulation(sgn * x, y, C[~bad]), vv, levels=levels, colors="k", linewidths=0.4), im)
     if mesh:
         Xm, Cm, _, _ = result.grid([], region, n=1) if False else result.system.sample([expr], region, n=1)[:4]
         ax.triplot(Triangulation(Xm[:, 0] * f, Xm[:, 1] * f, Cm), color="w", lw=0.25, alpha=0.5)
@@ -105,8 +105,15 @@ def field(result, expr, index=-1, ax=None, cmap=None, levels=0, mesh=False, arro
     ax.set_ylabel(f"{m.axes[1]} ({unit})")
     ax.set_title(title or _title(result, expr, index), fontsize=10)
     if colorbar:
-        fig.colorbar(im, ax=ax, shrink=0.85, pad=0.02)
+        fig.colorbar(im, ax=ax, shrink=0.85, pad=0.05)
     return fig
+
+
+def _visible(lines, im):
+    """Contour lines that show on every colour: dark lines on light colours and light lines on dark ones."""
+    light = np.asarray(im.cmap(im.norm(np.asarray(lines.levels, float))))[:, :3] @ (0.299, 0.587, 0.114)
+    if hasattr(lines, "set_edgecolor"):                         # one collection for all levels, Matplotlib 3.8 on
+        lines.set_edgecolor([(0, 0, 0, 0.6) if q > 0.35 else (1, 1, 1, 0.7) for q in light])
 
 
 def _figsize(x, y, mirrored):
@@ -264,7 +271,7 @@ def slice3d(result, expr, normal="z", position=None, index=-1, n=160, ax=None, c
     im = ax.pcolormesh(gi * f, gj * f, np.ma.masked_invalid(v), cmap=cmap or CMAPS.get(expr, "viridis"), shading="auto",
                        rasterized=True, vmin=vmin, vmax=vmax)
     if levels:
-        ax.contour(gi * f, gj * f, np.ma.masked_invalid(v), levels=levels, colors="k", linewidths=0.4)
+        _visible(ax.contour(gi * f, gj * f, np.ma.masked_invalid(v), levels=levels, colors="k", linewidths=0.4), im)
     ax.set_aspect("equal")
     ax.set_xlabel(f"{'xyz'[i]} ({unit})")
     ax.set_ylabel(f"{'xyz'[j]} ({unit})")
