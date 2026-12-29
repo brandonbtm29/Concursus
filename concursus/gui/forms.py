@@ -918,13 +918,20 @@ class ParamForm(QtWidgets.QWidget):
             grid.addWidget(self._label(p, tip), r, 0,
                            Qt.AlignmentFlag.AlignTop if p.kind == "names" else Qt.AlignmentFlag.AlignVCenter)
             if unit and p.kind in ("expr", "vector") and units.offered(unit):
-                grid.addWidget(ed, r, 1)
                 u = self._units[p.name] = UnitButton(unit, step=p.measure == "difference")
                 u.setObjectName(f"unit:{p.name}")
                 u.owner = lambda ed=ed, u=u: next((w for w in ed.lines() if w.hasFocus()), u)
                 u.typing = lambda key=p.name: self._texts(key)
                 u.picked.connect(lambda to, convert, key=p.name: self._pick(key, to, convert))
-                grid.addWidget(u, r, 2)
+                if len(ed.lines()) > 2:                         # three numbers need the room that a longer unit below would take
+                    row = QtWidgets.QHBoxLayout()
+                    row.setSpacing(4)
+                    row.addWidget(ed, 1)
+                    row.addWidget(u)
+                    grid.addLayout(row, r, 1, 1, 2)
+                else:
+                    grid.addWidget(ed, r, 1)
+                    grid.addWidget(u, r, 2)
             else:
                 grid.addWidget(ed, r, 1, 1, 2)
                 hint = f"in {unit}. {hint}".strip() if unit else hint

@@ -440,3 +440,17 @@ def test_the_unit_in_use_is_in_the_list(window):
     doc.set(("parameters", "n"), "10[percent]")
     b = at(window, ("parameters",), "n")
     assert [a.text() for a in b.choices().actions() if a.isChecked()] == ["10 percent"]
+
+
+def test_three_numbers_keep_room_beside_a_long_unit(window):
+    doc, panel = window
+    from concursus.physics import PHYSICS
+    form = forms.ParamForm(PHYSICS["heat"].params, {"velocity": ["0.125[m/s]", "0[m/s]", "0[m/s]"], "k": "1[W/(m*K)]"}, dim=3)
+    form.resize(348, form.sizeHint().height())
+    form.show()
+    settle()
+    assert form.minimumSizeHint().width() <= 330 and form.width() == 348
+    fields, b = form.editor("velocity").lines(), form.findChild(forms.UnitButton, "unit:velocity")
+    assert [f.text() for f in fields] == ["0.125", "0", "0"] and all(f.width() >= 46 for f in fields)
+    assert b.width() >= b.sizeHint().width() and b.geometry().right() == form.findChild(forms.UnitButton, "unit:k").geometry().right()
+    form.close()
