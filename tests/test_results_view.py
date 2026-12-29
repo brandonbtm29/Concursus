@@ -209,6 +209,32 @@ def test_a_new_time_never_leaves_an_empty_pane(solved):
     w.close()
 
 
+def test_a_new_pane_is_drawn_once(solved, monkeypatch):
+    """At its final size: the zoom tools above it and the panes beside it have their places before that."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    sizes, draw = [], FigureCanvasAgg.draw
+    monkeypatch.setattr(FigureCanvasAgg, "draw", lambda self: (sizes.append((self.width(), self.height())), draw(self))[1])
+    w, _ = workspace(solved["moving"])
+    w.set_result(solved["moving_result"])
+    w.show()
+    for mode in ("1", "4", "2h", "1"):
+        w.set_layout(mode)
+        drawn(w)
+        for _ in range(3):
+            QtWidgets.QApplication.processEvents()
+        sizes.clear()
+        w.set_layout("2v" if mode != "2v" else "1")             # another layout first, so that this one is new
+        drawn(w)
+        QtWidgets.QApplication.processEvents()
+        sizes.clear()
+        w.set_layout(mode)
+        panes = drawn(w)
+        for _ in range(3):
+            QtWidgets.QApplication.processEvents()
+        assert sizes == [(p.canvases[0].width(), p.canvases[0].height()) for p in panes], mode
+    w.close()
+
+
 def test_the_picture_follows_the_screen_and_is_painted_while_it_plays(solved):
     w, _ = workspace(solved["moving"])
     w.set_result(solved["moving_result"])

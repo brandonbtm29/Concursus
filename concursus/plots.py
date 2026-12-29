@@ -119,7 +119,7 @@ def contour_levels(v, levels, vmin=None, vmax=None, asked=None):
     themselves, which a list stands for unless told otherwise.
 
     There are none when the values are even but for rounding, compared with their size, or when the colour range
-    ``vmin`` to ``vmax`` shows them all in one colour. A level at an end of the values is left out."""
+    ``vmin`` to ``vmax`` shows them all in one colour. A round number at an end of the values is left out."""
     from matplotlib.ticker import MaxNLocator
     v = np.asarray(v, float)
     v = v[np.isfinite(v)]
@@ -130,8 +130,8 @@ def contour_levels(v, levels, vmin=None, vmax=None, asked=None):
         return []
     if np.ndim(levels) == 0:
         levels = MaxNLocator(int(levels) + 1, min_n_ticks=1).tick_values(lo, hi)
-    edge = 1e-12 * size if asked else 1e-6 * (hi - lo)
-    return sorted({float(q) for q in levels if lo + edge < q < hi - edge})
+    edge = 0.0 if asked else 1e-6 * (hi - lo)
+    return sorted({q for q in map(float, levels) if (lo <= q <= hi if asked else lo + edge < q < hi - edge)})
 
 
 def contour_parts(v, levels, cells, points=None, vmin=None, vmax=None, asked=None):
@@ -139,31 +139,71 @@ def contour_parts(v, levels, cells, points=None, vmin=None, vmax=None, asked=Non
 
     Large parts of a picture often rest at a round number: the plate that is still at 25 degC, the fluid nothing
     has reached yet. The solver leaves small ripples there, and a line at that value becomes a tangle over the
-    whole part. So where more than a twentieth of the picture stays within a ten-thousandth of the range of a
-    level, that level gets no line in that part, and is drawn everywhere else. For values someone asked for, only
-    differences in the last digits count as rest. ``cells`` holds the corners of triangles, tetrahedra or,
-    without ``points``, of cells that are all equally large."""
+    whole part. So a level gets no line in a connected part that is more than a twentieth of the picture, stays
+    within a ten-thousandth of the range of the level, and is cut to shreds by the line. A true line through a
+    weak field, such as the one between two directions of a magnetic field, stays. So does the line outside such
+    a part. For values someone asked for, only differences in the last digits count as rest. ``cells`` holds the
+    corners of triangles, tetrahedra or, without ``points``, of squares that are all equally large. Cells with a
+    value missing are not part of the picture."""
     v, cells = np.asarray(v, float), np.asarray(cells)
-    free, parts = [], []
+    v = np.where(np.isfinite(v), v, np.nan)
     asked = np.ndim(levels) > 0 if asked is None else asked
-    for q in contour_levels(v, levels, vmin, vmax, asked):
-        near = np.abs(v - q) <= (1e-12 * np.nanmax(np.abs(v)) if asked else 1e-4 * (np.nanmax(v) - np.nanmin(v)))
-        rest = near[cells].all(axis=1)
-        if rest.any():
-            size = np.ones(len(cells))
-            if points is not None:
-                edges = np.asarray(points)[cells[:, 1:]] - np.asarray(points)[cells[:, :1]]
-                size = np.sqrt(np.abs(np.linalg.det(edges @ edges.transpose(0, 2, 1))))
-            if size[rest].sum() > 0.05 * size.sum():
+    levels = contour_levels(v, levels, vmin, vmax, asked)
+    if not levels:
+        return []
+    cells = cells[np.isfinite(v)[cells].all(axis=1)]
+    size = np.ones(len(cells))
+    if points is not None:
+        edges = np.asarray(points)[cells[:, 1:]] - np.asarray(points)[cells[:, :1]]
+        size = np.sqrt(np.abs(np.linalg.det(edges @ edges.transpose(0, 2, 1))))
+    still = 1e-12 * np.nanmax(np.abs(v)) if asked else 1e-4 * (np.nanmax(v) - np.nanmin(v))
+    free, parts = [], []
+    for q in levels:
+        rest = (np.abs(v - q) <= still)[cells].all(axis=1)
+        if size[rest].sum() > 0.05 * size.sum():
+            tangled = _tangled(cells[rest], v > q, points, size[rest], 0.05 * size.sum())
+            if tangled.any():
                 out = np.zeros(len(v), bool)
-                out[cells[rest]] = True
+                out[cells[rest][tangled]] = True
                 left = v[cells[~out[cells].any(axis=1)]]
-                left = left[np.isfinite(left)]
                 if left.size and left.min() < q < left.max():
                     parts.append(([q], out))
                 continue
         free.append(q)
     return ([(free, None)] if free else []) + parts
+
+
+def _tangled(cells, above, points, size, least):
+    """Which of these cells lie in a connected part larger than ``least`` that the line between the points
+    ``above`` and the others cuts into more than ten pieces, or in more than half of its cells. A true line makes
+    a few pieces and ripples make dozens, but in a coarse mesh there is no room for dozens, and in a body a surface
+    through ripples leaves two pieces, like a sponge. Points at the same place count as one, because a field that
+    jumps from element to element has its own points in each."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    used, corner = np.unique(cells, return_inverse=True)
+    corner = corner.reshape(cells.shape)
+    if points is not None:
+        P = np.asarray(points)[used]
+        P = np.rint((P - P.min(axis=0)) / np.where(np.ptp(P, axis=0) > 0, np.ptp(P, axis=0), 1) * 2 ** 20).astype(np.int64)
+        corner = np.unique(P @ 2 ** (21 * np.arange(P.shape[1], dtype=np.int64)), return_inverse=True)[1].reshape(-1)[corner]
+    up = above[cells]
+    cut = up.any(axis=1) & ~up.all(axis=1)
+    a, b = np.triu_indices(cells.shape[1], 1)
+    if points is None:                                          # the sides of a square, without its diagonals
+        a, b = np.arange(cells.shape[1]), np.roll(np.arange(cells.shape[1]), -1)
+
+    def joined(k):              # the number of the connected piece each corner is in
+        i, j = k[:, a].ravel(), k[:, b].ravel()
+        same = (i ^ j) & 1 == 0
+        n = k.max() + 1
+        return connected_components(coo_matrix((np.ones(same.sum(), bool), (i[same], j[same])), (n, n)), directed=False)[1][k]
+
+    part = joined(2 * corner)[:, 0]                             # one number for the whole cell
+    _, first = np.unique(joined(2 * corner + up), return_index=True)
+    pieces = np.bincount(part[first // cells.shape[1]], minlength=part.max() + 1)
+    shreds = (pieces > 10) | (np.bincount(part, cut) > 0.5 * np.bincount(part))
+    return (shreds & (np.bincount(part, size) > least))[part]
 
 
 def _visible(lines, im):

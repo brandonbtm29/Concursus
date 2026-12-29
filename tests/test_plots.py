@@ -113,15 +113,76 @@ def test_lines_of_real_differences_stay():
     assert plots.contour_parts(decay.ravel(), at, squares(21, 21)) == [(at, None)]
 
 
-def test_the_size_of_a_cell_counts_and_not_the_number():
-    """One large triangle at rest beside many small ones that are not."""
-    points = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
-    many = [points * 0.01 + [2 + 0.01 * k, 0] for k in range(50)]
-    P = np.concatenate([points] + many)
-    v = np.concatenate([[0.0, 1e-7, -1e-7]] + [np.array([-1.0, 1.0, 0.5])] * 50)
-    cells = np.arange(len(P)).reshape(-1, 3)
-    assert [out is None for at, out in plots.contour_parts(v, 3, cells, P) if 0.0 in at] == [False]
-    assert [out is None for at, out in plots.contour_parts(v, 3, cells) if 0.0 in at] == [True]
+def test_a_true_line_through_a_weak_field_stays():
+    """Beside a strong spot the rest of a field is small, and still has a line where it changes its direction."""
+    x, y = np.meshgrid(np.linspace(0, 1, 101), np.linspace(0, 1, 51))
+    cells, spot = squares(101, 51), np.where(x > 0.9, 1e6 * (x - 0.9), 0)
+    smooth = spot + (y - 0.5) - 0.3 * np.sin(6 * x)
+    assert np.mean(np.abs(smooth) < 1e-4 * np.ptp(smooth)) > 0.8
+    for levels in (6, [0.0]):
+        parts = plots.contour_parts((smooth - 10 * (x + y < 0.05)).ravel(), levels, cells)
+        assert any(0.0 in at for at, _ in parts) and all(out is None for _, out in parts)
+    rough = spot + np.sin(1e4 * x * (y + 1))
+    assert not any(0.0 in at and out is None for at, out in plots.contour_parts(rough.ravel(), 6, cells))
+
+
+def test_the_zero_line_of_a_solenoid_is_whole():
+    """The field turns back outside the coil, where it is thousands of times weaker than inside."""
+    from concursus.examples import example
+    r = solve(Model(example("solenoid")))
+    X, C, V, _ = r.grid(["Bz"], None, n=3)
+    v = V["Bz"]
+    assert np.mean((np.abs(v) < 1e-4 * np.ptp(v))[C].all(axis=1)) > 0.05            # it rests by the measure for ripples
+    assert [out for at, out in plots.contour_parts(v, 10, C, X[:, :2]) if 0.0 in at] == [None]
+
+
+def ripples(x0, x1):
+    """Triangles over a square from x0 to x1, each with three points of its own, and ripples around zero."""
+    x, y = np.meshgrid(np.linspace(x0, x1, 21), np.linspace(0, 1, 21))
+    corners = squares(21, 21)
+    cells = np.concatenate([corners[:, [0, 1, 2]], corners[:, [0, 2, 3]]])
+    P = np.c_[x.ravel(), y.ravel()][cells].reshape(-1, 2)
+    return P, 1e-6 * np.sin(1e4 * P[:, 0] * (P[:, 1] + 1))
+
+
+def test_only_a_large_connected_part_counts_as_at_rest():
+    quiet, v = ripples(0, 1)
+    many = np.concatenate([[[2 + k, 0], [2.9 + k, 0], [2 + k, 0.9]] for k in range(20)])       # cells that do not touch
+    def zero(P, v):
+        parts = plots.contour_parts(v, 3, np.arange(len(P)).reshape(-1, 3), P)
+        assert any(0.0 in at for at in [plots.contour_levels(v, 3)])
+        return [out is None for at, out in parts if 0.0 in at]
+    loud = np.tile([-1.0, 1.0, 0.5], 20)
+    assert zero(np.concatenate([quiet, many]), np.concatenate([v, loud])) == [False]            # a ninth of the picture
+    small = np.concatenate([quiet * 0.5, many])
+    assert zero(small, np.concatenate([v, loud])) == [True]                                     # a fortieth
+    four = np.concatenate([quiet * 0.5 + [0, 10 * k] for k in range(4)] + [many])               # four of these apart
+    assert zero(four, np.concatenate([np.tile(v, 4), loud])) == [True]
+
+
+def test_cells_beside_the_body_are_not_part_of_the_picture():
+    """A slice is drawn on a grid over the whole box around the body, with nothing where there is no body."""
+    x, y = np.meshgrid(np.arange(41), np.arange(41))
+    v = np.where(x < 9, 1e-6 * np.sin(1e4 * x * (y + 1)), x - 8.0)      # rests in a fifth of the body
+    v[4, 40] = -9.0
+    v[y > 8] = np.nan                                                   # which is a fifth of the grid
+    assert not any(0.0 in at and out is None for at, out in plots.contour_parts(v.ravel(), 4, squares(41, 41)))
+
+
+def test_one_infinite_value_does_not_take_all_lines_away():
+    x, y = np.meshgrid(np.linspace(0, 1, 21), np.linspace(0, 1, 21))
+    for bad in (np.inf, -np.inf, np.nan):
+        v = np.where(x > 0.2, 10 * x, bad)
+        assert plots.contour_parts(v.ravel(), 6, squares(21, 21)) == [([3.0, 4.5, 6.0, 7.5, 9.0], None)]
+
+
+def test_asked_values_are_drawn_at_the_ends_and_on_a_plateau():
+    x, _ = np.meshgrid(np.linspace(0, 1, 101), np.linspace(0, 1, 21))
+    cells = squares(101, 21)
+    capped = np.minimum(100 * x, 60.0).ravel()
+    assert plots.contour_parts(capped, [40, 60], cells) == [([40.0, 60.0], None)]
+    assert plots.contour_parts(capped, ["40", "60"], cells) == [([40.0, 60.0], None)]           # as text in a file
+    assert plots.contour_parts(np.maximum(x - 0.5, 0).ravel(), [0.0], cells) == [([0.0], None)] # the edge of the zeros
 
 
 @pytest.fixture(scope="module")

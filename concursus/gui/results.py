@@ -600,6 +600,7 @@ class Pane(QtWidgets.QFrame):
             z = zoomed[k] if k < len(zoomed) else None
             if z and ax is not None and (z[0] == "3d") == (home[-1][0] == "3d"):
                 ax.view_init(z[1], z[2]) if z[0] == "3d" else (ax.set_xlim(z[0]), ax.set_ylim(z[1]))
+        flat = any(h and h[0] != "3d" for h in home)
         if len(figs) == len(self.canvases) and len(captions) == len(self.captions):
             for canvas, fig in zip(self.canvases, figs):
                 _hand_over(canvas, fig)
@@ -607,17 +608,18 @@ class Pane(QtWidgets.QFrame):
                 label.setText(text)
             free_closed_figures()
         else:
-            self._lay_out(figs, captions)
+            self._lay_out(figs, captions, flat)
         for k, canvas in enumerate(self.canvases):
             canvas.mpl_connect("motion_notify_event", partial(self._moved, k))
         self.navs, self._home = [_Nav(c) for c in self.canvases], home
-        flat = any(h and h[0] != "3d" for h in home)
         for b in self.tools:
             b.setVisible(flat)
         self.set_mode(mode if flat else "")
 
-    def _lay_out(self, figs, captions):
-        """New canvases for these figures, each with its caption above it, in place of what the pane held."""
+    def _lay_out(self, figs, captions, flat):
+        """New canvases for these figures, each with its caption above it, in place of what the pane held. Each
+        picture is drawn once: everything that has a say in its size comes first, the zoom tools of a ``flat``
+        picture too."""
         body = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(body)
         row.setContentsMargins(0, 0, 0, 0)
@@ -640,10 +642,13 @@ class Pane(QtWidgets.QFrame):
             canvases.append(canvas)
         self._swap(body)
         self.canvases, self.captions = canvases, labels
-        self.layout().activate()                                # the sizes first, then the pictures, before anything is painted
+        for b in self.tools:
+            b.setVisible(flat)
+        self.layout().activate()
         body.layout().activate()
         for c in canvases:
             c.draw()                                            # what cannot be drawn is known here, as in _hand_over
+            c._draw_pending = False                             # its new size asked Matplotlib to do the same later
 
     def set_mode(self, mode):
         """Switch zoom or pan on. Asking for the mode that is on switches it off."""
@@ -1824,6 +1829,7 @@ class ResultsWorkspace(QtWidgets.QWidget):
         for i in range(2):
             self.grid.setRowStretch(i, 1 if any(c[0] == i for c in cells) else 0)
             self.grid.setColumnStretch(i, 1 if any(c[1] == i for c in cells) else 0)
+        self.grid.activate()                    # the panes get their sizes before their pictures are drawn
 
     def visible_views(self):
         """The views that get a pane, and the layout: ticked views in list order, the selected one always."""
