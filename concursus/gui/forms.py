@@ -279,6 +279,7 @@ class UnitButton(QtWidgets.QToolButton):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # Tab goes from number to number, a unit can also be typed
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(48)                                # a wide font or a long unit is cut short, the form keeps its width
         self.clicked.connect(self.open)
         QtWidgets.QApplication.instance().focusChanged.connect(self._follow)
         self.show_unit("")
@@ -349,9 +350,18 @@ class UnitButton(QtWidgets.QToolButton):
 
     def open(self):
         menu = self.choices()
+        for m in (menu, *menu.findChildren(QtWidgets.QMenu)):
+            m.installEventFilter(self)
         menu.aboutToHide.connect(lambda: QtCore.QTimer.singleShot(0, menu, menu.deleteLater))
         menu.popup(self.mapToGlobal(QtCore.QPoint(0, self.height())))
         return menu
+
+    def eventFilter(self, menu, e):
+        """On macOS Qt can make an open list the active window. The line being typed in would then lose the focus when the list
+        closes, and its number would go into the file by itself. So the window stays the active one."""
+        if e.type() == QtCore.QEvent.Type.WindowActivate:
+            QtWidgets.QApplication.setActiveWindow(self.window())
+        return False
 
 
 class Combo(QtWidgets.QComboBox):
@@ -923,7 +933,10 @@ class ParamForm(QtWidgets.QWidget):
                 u.owner = lambda ed=ed, u=u: next((w for w in ed.lines() if w.hasFocus()), u)
                 u.typing = lambda key=p.name: self._texts(key)
                 u.picked.connect(lambda to, convert, key=p.name: self._pick(key, to, convert))
-                if len(ed.lines()) > 2:                         # three numbers need the room that a longer unit below would take
+                n = len(ed.lines())                             # the unit gets the width it asks for, the numbers get the rest
+                ed.setMinimumWidth(44 * n - 4)
+                ed.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, ed.sizePolicy().verticalPolicy())
+                if n > 2:                         # three numbers need the room that a longer unit below would take
                     row = QtWidgets.QHBoxLayout()
                     row.setSpacing(4)
                     row.addWidget(ed, 1)

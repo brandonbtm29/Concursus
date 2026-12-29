@@ -1,5 +1,6 @@
 """Numbers with units in the window: what a typed text means, the list of units beside a field, and what the file gets."""
 import os
+import warnings
 
 import pytest
 
@@ -370,6 +371,30 @@ def test_looking_at_the_list_changes_nothing(window):
     assert doc.get(("geometry", "params", "H")) == "12[mm]"
 
 
+@pytest.mark.parametrize("by", ["pick", "convert", "escape"])
+def test_a_list_that_becomes_the_active_window_changes_nothing_else(window, by):
+    """As Qt does on macOS without a screen. The line lost the focus when the list closed, and stored its number by itself."""
+    doc = window[0]
+    b = at(window, ("geometry",), "H")
+    write(line(window, "H"), "3 cm")
+    menu = click(b)
+    for m in (menu, *([next(a.menu() for a in menu.actions() if a.menu())] if by == "convert" else [])):
+        if m is not menu:
+            m.popup(menu.pos())
+        with warnings.catch_warnings():                         # Qt has no newer call that does this at once
+            warnings.simplefilter("ignore", DeprecationWarning)
+            QtWidgets.QApplication.setActiveWindow(m)
+    settle()
+    assert doc.get(("geometry", "params", "H")) == "10[mm]"
+    if by == "escape":
+        QtTest.QTest.keyClick(menu, Qt.Key.Key_Escape)
+        settle()
+        assert doc.get(("geometry", "params", "H")) == "10[mm]" and line(window, "H").hasFocus()
+    else:
+        choose(m, "30 mm" if by == "convert" else "3 m")
+        assert doc.get(("geometry", "params", "H")) == ("30[mm]" if by == "convert" else "3") and doc.undo_stack.count() == 1
+
+
 def test_a_cleared_cell_keeps_the_number_in_the_file(window):
     doc = window[0]
     b = at(window, ("parameters",), "W_plate")
@@ -449,8 +474,9 @@ def test_three_numbers_keep_room_beside_a_long_unit(window):
     form.resize(348, form.sizeHint().height())
     form.show()
     settle()
-    assert form.minimumSizeHint().width() <= 330 and form.width() == 348
+    assert form.minimumSizeHint().width() <= 348 and form.width() == 348
     fields, b = form.editor("velocity").lines(), form.findChild(forms.UnitButton, "unit:velocity")
-    assert [f.text() for f in fields] == ["0.125", "0", "0"] and all(f.width() >= 46 for f in fields)
-    assert b.width() >= b.sizeHint().width() and b.geometry().right() == form.findChild(forms.UnitButton, "unit:k").geometry().right()
+    assert [f.text() for f in fields] == ["0.125", "0", "0"] and all(f.width() >= 40 for f in fields)
+    assert form.editor("velocity").width() > form.editor("k").width() + 10          # its unit is shorter
+    assert b.width() >= min(b.sizeHint().width(), 70) and b.geometry().right() == form.findChild(forms.UnitButton, "unit:k").geometry().right()
     form.close()
