@@ -204,6 +204,41 @@ def test_set_then_undo_restores_the_exact_text(doc):
     assert doc.get(("physics", 0, "boundaries", "left", "T")) == "310" and "# to the room" in doc.text
 
 
+def test_a_step_back_keeps_the_same_entry_selected(doc):
+    """Another view stood in its place, and the next edit went into that one."""
+    views = [{"expr": "T", "title": "A"}, {"expr": "T", "title": "B"}]
+    doc.set(("plots",), views)
+    doc.select(("plots", 0))
+    doc.insert(("plots", 1), dict(views[0]))
+    doc.select(("plots", 1))
+    doc.undo_stack.undo()                                                # the copy goes away
+    assert doc.selection == ("plots", 0) and doc.get((*doc.selection, "title")) == "A"
+    doc.remove(("plots", 0))
+    doc.select(("plots", 0))
+    assert doc.get((*doc.selection, "title")) == "B"
+    doc.undo_stack.undo()                                                # A comes back before B
+    assert doc.selection == ("plots", 1) and doc.get((*doc.selection, "title")) == "B"
+    doc.undo_stack.redo()
+    assert doc.selection == ("plots", 0) and doc.get((*doc.selection, "title")) == "B"
+
+
+def test_a_new_name_is_followed(doc):
+    """Undo, Redo and an edit of the text left the form of a name that was gone, and an edit there made a second entry."""
+    doc.select(("outputs", "T_mean"))
+    text = doc.text
+    doc.set_text(text.replace("T_mean", "T_avg"))
+    assert doc.selection == ("outputs", "T_avg")
+    doc.select(("mesh",))
+    doc.undo_stack.undo()
+    assert doc.selection == ("mesh",) and doc.text == text
+    doc.select(("outputs", "T_mean"))
+    doc.undo_stack.redo()
+    assert doc.selection == ("outputs", "T_avg")
+    row = "{kind: average, expr: T}\n"
+    doc.set_text(text.replace("  T_mean: " + row, "  other: " + row + "  more: " + row))
+    assert doc.node(doc.selection) is not None                           # gone for good: what is nearest
+
+
 def test_load_and_save(app, tmp_path):
     f = tmp_path / "plate.yaml"
     f.write_text(SMALL)

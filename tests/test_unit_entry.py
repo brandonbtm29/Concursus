@@ -57,6 +57,8 @@ sweeps:
     ("W/2", "m", "mm", "W/2"), ("2*W+3[mm]", "m", "cm", "2*W+3[mm]"), ("", "m", "mm", ""),
     ("5 W / m^2", "W/m2", "", "5[W/m^2]"), ("5 W / (m^2 K)", "W/(m2 K)", "", "5[W/(m^2*K)]"), ("(-2)^0.5", "m", "mm", "(-2)^0.5"),
     ("5 m/0", "m", "", "5 m/0"),
+    ("0.1/s", "1/s", "", "0.1/s"), ("101/h", "1/s", "", "101/h"), ("1e-11/s", None, "", "1e-11/s"), ("21/K", "1/K", "", "21/K"),
+    ("0.1 1/s", "1/s", "", "0.1[1/s]"), ("11 1/s", "1/s", "", "11[1/s]"), ("0.11/min", None, "", "0.11/min"),
     ("25 kg", "m", "", "25[kg]"), ("25 bananas", "m", "", "25[bananas]"), ("1e-3 m", "m", "", "1e-3[m]"),
 ])
 def test_what_a_typed_text_means(text, si, beside, means):
@@ -109,6 +111,18 @@ def test_the_values_of_a_sweep_come_apart_and_together(text):
 ])
 def test_a_unit_after_the_count_of_a_range_is_for_its_ends(text, by_hand, ends):
     assert entry.swept(text, by_hand)[0] == ends
+
+
+def test_a_unit_after_a_range_of_temperatures_is_read_as_in_a_field():
+    assert entry.swept("20:40:5 C", True, "K")[0] == ["20[degC]", "40[degC]"]
+    assert entry.swept("20:40:5[C]", True, "K")[0] == ["20[C]", "40[C]"]
+
+
+def test_a_unit_typed_in_one_of_three_fields_is_for_that_number():
+    texts = ["5 cm/s", "2", "3"]
+    assert entry.standing(texts, "m/s", "mm/s", False) == (["5", "2", "3"], None)
+    assert entry.repick(texts, "m/s", "mm/s", "mm/s", True, False) == ["5[mm/s]", "2[mm/s]", "3[mm/s]"]
+    assert entry.repick(["1", "2", "3 h"], "s", "min", "min", True) == ["60[min]", "120[min]", "180[min]"]
 
 
 def test_every_unit_offered_can_be_picked_and_converted_back():
@@ -636,7 +650,8 @@ def test_three_numbers_keep_room_beside_a_long_unit(window):
     fields, b = form.editor("velocity").lines(), form.findChild(forms.UnitButton, "unit:velocity")
     assert [f.text() for f in fields] == ["0.125", "0", "0"] and all(f.width() >= 40 for f in fields)
     assert form.editor("velocity").width() > form.editor("k").width() + 10          # its unit is shorter
-    assert b.width() >= min(b.sizeHint().width(), 70) and b.geometry().right() == form.findChild(forms.UnitButton, "unit:k").geometry().right()
+    other = form.findChild(forms.UnitButton, "unit:k")
+    assert b.width() >= min(b.sizeHint().width(), 70) and b.geometry().right() == other.geometry().right()
     form.close()
 
 
@@ -715,7 +730,9 @@ def key(name, *more):
 
 
 def type_(text):
-    QtTest.QTest.keyClicks(QtWidgets.QApplication.focusWidget(), text)
+    """Type where the cursor is. The first letter can open a cell, which then gets the others."""
+    for letter in text:
+        QtTest.QTest.keyClicks(QtWidgets.QApplication.focusWidget(), letter)
     settle()
 
 
@@ -1076,3 +1093,294 @@ def test_help_stays_with_a_text_that_is_cut_short(window):
     first.setPlaceholderText("0.123456789012345")
     assert tip(first) == "0.123456789012345\nwhat this is for"
     QtWidgets.QToolTip.hideText()
+
+
+def test_the_same_number_in_another_unit_is_a_new_value(window):
+    """The field was emptied, a unit was picked, and 10 was typed again: it showed 10 cm and the file kept 10 mm."""
+    doc = window[0]
+    undo, _ = undo_keys(window)
+    b = at(window, ("geometry",), "H")
+    write(line(window, "H"), "")
+    choose(click(b), "cm")
+    undo(line(window, "H"))
+    assert (line(window, "H").text(), b.text()) == ("10", "mm \u25be")
+    key("Return")
+    assert doc.get(H) == "10[mm]" and doc.undo_stack.count() == 0
+    write(line(window, "H"), "")
+    choose(click(b), "cm")
+    type_("10")
+    key("Return")
+    assert doc.get(H) == "10[cm]" and b.text() == "cm \u25be"
+    doc.new(MODEL + 'study: {type: transient, t_end: "10[min]", dt: "1[s]", times: ["1[min]", "2[min]"]}\n')
+    b = at(window, ("study",), "times")
+    times = window[1].page.findChild(forms.VectorEdit, "field:times").lines()[0]
+    write(times, "")
+    menu = click(b)
+    assert listed(menu)[-2:] == ["h", "day"] and not [a for a in menu.actions() if a.menu()]
+    choose(menu, "h")
+    type_("1, 2")
+    key("Return")
+    assert list(doc.get(("study", "times"))) == ["1[h]", "2[h]"]
+
+
+def test_the_unit_of_a_value_for_one_domain_stays_with_it(window):
+    """The form was built again under the click, and the list of the main Q opened."""
+    doc = window[0]
+    doc.set(("physics", 0, "Q"), "0.02[W/cm^3]")
+    doc.set(("physics", 0, "per_domain"), {"domain": {"rho": "900[kg/m^3]", "Q": "7[W/cm^3]"}})
+    at(window, ("physics", 0), "Q")
+    only = window[1].page.findChild(forms.ParamForm, "form:only:domain")
+    write(only.editor("rho"), "")
+    menu = click(only.findChild(forms.UnitButton, "unit:Q"))
+    assert menu is not None and all(t.startswith("7 ") for t in listed(menu))
+    choose(menu, listed(menu)[1])
+    assert doc.get(("physics", 0, "Q")) == "0.02[W/cm^3]"
+    assert dict(doc.get(("physics", 0, "per_domain", "domain"))) == {"Q": "7[kW/m^3]"}
+
+
+def test_a_name_is_taken_while_the_list_of_names_is_open(window):
+    """Qt keeps the end of the typing from the line then. A run used the old number."""
+    doc, panel = window
+    doc.set(("parameters", "W_pl"), "5[mm]")
+    at(window, ("geometry",), "H")
+    field = line(window, "H")
+    write(field, "W_pl")
+    settle()
+    assert field._completer.popup().isVisible()
+    panel.flush()
+    settle()
+    assert doc.get(H) == "W_pl" and field.hasFocus() and not field._completer.popup().isVisible()
+
+
+def test_convert_leaves_the_other_numbers_of_a_vector(window):
+    doc = window[0]
+    doc.set(("physics", 0, "velocity"), ["1[mm/s]", "2[mm/s]"])
+    b = at(window, ("physics", 0), "velocity")
+    x = window[1].page.findChild(forms.VectorEdit, "field:velocity").lines()[0]
+    write(x, "5 cm/s")
+    menu = click(b)
+    assert not [a for a in menu.actions() if a.menu()]           # they stand in different units now
+    menu.close()
+    x.setFocus()
+    key("Return")
+    assert list(map(str, doc.get(("physics", 0, "velocity")))) == ["5[cm/s]", "2[mm/s]"]
+
+
+def test_a_refused_number_keeps_its_mark_while_it_stands_there(window):
+    doc, panel = window
+    undo, redo = undo_keys(window)
+    doc.set(("order",), 2)
+    doc.select(())
+    settle()
+
+    def told():
+        return "whole number" in panel.page.findChild(QtWidgets.QLabel, "problem:order").text()
+    field = line(window, "order")
+    enter(field, "2.5")
+    doc.validate_now()
+    settle()
+    assert told() and field.text() == "2.5" and panel.refused().startswith("Element order: ")
+    undo(field)
+    assert not told() and field.text() == "2" and not panel.refused()
+    redo(field)
+    key("Return")
+    assert told()
+    undo(field)
+    enter(field, "2.5")
+    assert told()
+    enter(field, "3")
+    assert not told() and str(doc.get(("order",))) == "3" and not panel.refused()
+
+
+def test_the_field_clicked_after_a_new_name_takes_what_is_typed(window):
+    doc = window[0]
+    doc.set(("outputs",), {"o1": {"kind": "point", "expr": "T", "at": ["1[mm]", "2[mm]"]}})
+    doc.select(("outputs", "o1"))
+    window[1].activateWindow()
+    settle()
+    write(window[1].page.findChild(forms.ParamForm, "form:name").editor("name"), "peak")
+    click(window[1].page.findChild(forms.VectorEdit, "field:at").lines()[0])
+    QtWidgets.QApplication.focusWidget().selectAll()
+    type_("5")
+    key("Return")
+    assert list(doc.get(("outputs", "peak", "at"))) == ["5[mm]", "2[mm]"]
+
+
+def test_a_number_typed_after_undo_replaces_the_one_that_came_back(window):
+    """60 was typed behind the 40, which gave 4060."""
+    doc = window[0]
+    undo, _ = undo_keys(window)
+    at(window, ("parameters",), "W_plate")
+    t = table(window, "parameters")
+    QtTest.QTest.keyClick(open_cell(t, 0, "50"), Qt.Key.Key_Return)
+    settle()
+    t.table.editItem(t.table.item(0, 1))
+    settle()
+    undo(t._editor())
+    assert t._editor().selectedText() == "40"
+    type_("60")
+    key("Return")
+    assert doc.get(("parameters", "W_plate")) == "60[mm]"
+    at(window, ("geometry",), "H")
+    enter(line(window, "H"), "50")
+    click(line(window, "W"))
+    line(window, "H").setFocus(Qt.FocusReason.TabFocusReason)
+    settle()
+    undo(line(window, "H"))
+    type_("60")
+    key("Return")
+    assert doc.get(H) == "60[mm]"
+
+
+def test_a_check_keeps_the_text_of_an_open_cell_selected(window):
+    doc = window[0]
+    at(window, ("parameters",), "n")
+    t = table(window, "parameters")
+    doc.set(("parameters", "area"), "W_plate*q")
+    t.table.setFocus()
+    t.table.setCurrentCell(3, 0)
+    t.table.editItem(t.table.item(3, 0))
+    settle()
+    doc.validate_now()
+    settle()
+    assert t._editor().selectedText() == "area"
+
+
+def test_the_cell_that_was_clicked_is_the_one_typed_in(window):
+    """The number just typed made the shape valid, the form was built again, and the next number went into the first cell."""
+    doc = window[0]
+    doc.set(("parameters", "W_plate"), "0[mm]")
+    doc.validate_now()
+    at(window, ("parameters",), "W_plate")
+    t = table(window, "parameters")
+    open_cell(t, 0, "50")
+    QtTest.QTest.mouseClick(t.table.viewport(), Qt.MouseButton.LeftButton, pos=t.table.visualItemRect(t.table.item(1, 1)).center())
+    settle()
+    t = table(window, "parameters")
+    assert (t.table.currentRow(), t.table.currentColumn()) == (1, 1) and doc.get(("parameters", "W_plate")) == "50[mm]"
+    type_("90")
+    key("Return")
+    assert doc.get(("parameters", "T_in")) == "90[degC]" and doc.get(("parameters", "W_plate")) == "50[mm]"
+
+
+def test_a_cell_shows_the_file_after_a_convert_that_changes_nothing(window):
+    doc = window[0]
+    b = at(window, ("parameters",), "W_plate")
+    t = table(window, "parameters")
+    open_cell(t, 0, "0.04 m")
+    pick(b, "40 mm", convert=True)
+    settle()
+    assert doc.get(("parameters", "W_plate")) == "40[mm]" and t.table.item(0, 1).text() == "40"
+    pick(b, "40 cm")
+    assert doc.get(("parameters", "W_plate")) == "40[cm]"
+
+
+@pytest.mark.parametrize("path, name, old, new", [(("sweeps", "s1"), "sweep", "W_plate", "n"), (("mesh",), "refine", "left", "right")])
+def test_two_rows_cannot_have_one_name(window, path, name, old, new):
+    """The file got the same key twice, and one of the rows was gone."""
+    doc = window[0]
+    doc.set(("mesh", "refine", "right"), "0.5[mm]")
+    before = doc.text
+    at(window, path, old)
+    t = table(window, name)
+    QtTest.QTest.keyClick(open_cell(t, t.names().index(old), new, 0), Qt.Key.Key_Return)
+    settle()
+    assert doc.text == before and "row of its own" in t.problem.text() and old in t.names()
+
+
+def test_a_cleared_cell_keeps_a_starting_value_and_a_diffusivity(window):
+    """T became 0 K and D left the file, where the solver has a value of its own."""
+    doc = window[0]
+    before = doc.text
+    b = at(window, ("physics", 0), "T")
+    t = next(t for t in window[1].page.findChildren(forms.NameTable) if t.isAncestorOf(b))
+    QtTest.QTest.keyClick(open_cell(t, 0, ""), Qt.Key.Key_Return)
+    settle()
+    assert doc.text == before and "needs a value" in t.problem.text() and t.table.item(0, 1).text() == "25"
+    at(window, ("physics", 1), "A")
+    t = window[1].page.findChild(forms.SpeciesEdit).table
+    QtTest.QTest.keyClick(open_cell(t, 1, ""), Qt.Key.Key_Return)
+    settle()
+    assert doc.text == before and "needs a value" in t.problem.text() and t.table.item(1, 1).text() == "2e-5"
+    QtTest.QTest.keyClick(open_cell(t, 0, "", 3), Qt.Key.Key_Return)        # a reaction can be taken out
+    settle()
+    assert "R" not in doc.get(("physics", 1, "species", "A"))
+
+
+@pytest.mark.parametrize("path, name, row, new", [(("parameters",), "parameters", 0, "wide"), (("mesh",), "refine", 0, "right"),
+                                                  (("sweeps", "s1"), "sweep", 0, "H")])
+def test_tab_after_a_new_name_goes_to_its_value(window, path, name, row, new):
+    """The form was built again under the cell, and the number typed next was lost."""
+    doc = window[0]
+    doc.select(path)
+    window[1].activateWindow()
+    settle()
+    open_cell(table(window, name), row, new, 0)
+    key("Tab")
+    t = table(window, name)
+    assert (t.table.currentRow(), t.table.currentColumn()) == (row, 1) and t._editor() is not None
+    type_("7")
+    key("Return")
+    base = {"parameters": ("parameters",), "refine": ("mesh", "refine"), "sweep": ("sweeps", "s1", "parameters")}[name]
+    assert str(doc.get((*base, new))).startswith("7")
+
+
+@pytest.mark.parametrize("col, text, more, there", [(1, "12", "5", ("W_plate", "125[mm]")), (0, "ab", "c", ("abc", "40[mm]"))])
+def test_typing_goes_on_in_a_cell_after_saving(window, col, text, more, there):
+    doc, panel = window
+    at(window, ("parameters",), "W_plate")
+    open_cell(table(window, "parameters"), 0, text, col)
+    panel.flush()
+    settle()
+    type_(more)
+    key("Return")
+    assert doc.get(("parameters", there[0])) == there[1]
+
+
+@pytest.mark.parametrize("row, col, text", [(4, 0, "gap"), (0, 1, "50"), (2, 0, "m")])
+def test_the_first_click_on_a_unit_opens_its_list_with_a_new_row_open(window, row, col, text):
+    b = at(window, ("parameters",), "T_in")
+    t = table(window, "parameters")
+    if text != "m":
+        t.add_button.click()
+        settle()
+    open_cell(t, row, text, col)
+    menu = click(b)
+    settle()
+    menu = QtWidgets.QApplication.activePopupWidget()
+    assert menu is not None and "20 K" in listed(menu)
+    menu.close()
+
+
+def test_a_field_outside_the_model_has_its_own_undo(window):
+    """The settings of a picture on the Results page are no step of the model file."""
+    doc = window[0]
+    page = QtWidgets.QWidget()
+    field = forms.ExprEdit()
+    field.setParent(page)
+    page.show()
+    page.activateWindow()
+    settle()
+    field.put("T")
+    enter(field, "2*T")
+    assert field.isUndoAvailable()
+    field.undo()
+    assert field.text() == "T" and doc.undo_stack.count() == 0
+    page.close()
+
+
+def test_a_place_typed_by_hand_is_taken_when_saving(window):
+    doc, panel = window
+    doc.set(H, "10[kg]")
+    doc.set(("outputs",), {"a1": {"kind": "average", "expr": "T"}})
+    doc.select(("outputs", "a1"))
+    panel.activateWindow()
+    settle()
+    where = panel.page.findChild(forms.Combo, "field:on")
+    assert where.isEditable()                                   # the places of a shape that cannot be built are not known
+    where.setFocus()
+    where.lineEdit().selectAll()
+    QtTest.QTest.keyClicks(where, "left")
+    panel.flush()
+    settle()
+    assert doc.get(("outputs", "a1", "on")) == "left"

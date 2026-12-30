@@ -33,7 +33,8 @@ parameter, a material, a physics module, a boundary condition, a study step, an 
 
 **The form** in the middle shows the settings of whatever is selected in the tree. Every field takes a number, a formula or
 a parameter name. A change goes into the file at once and is one step of Undo. Save, Check and Run also take a number that
-is still being typed. Rest the mouse on a field whose text is cut off to read all of it.
+is still being typed. A run does not start while a field holds something it can't use, such as 2.5 for the element
+order. Rest the mouse on a field whose text is cut off to read all of it.
 
 **Units** stand beside the number. A new field starts in SI units. There are two ways to use another one:
 

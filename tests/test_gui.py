@@ -114,6 +114,90 @@ physics:
     w.close()
 
 
+PLATE = '''parameters: {W_plate: "40[mm]"}
+order: 2
+notes: first
+geometry: {template: rectangle, params: {W: W_plate, H: "10[mm]"}}
+mesh: {h: "5[mm]"}
+materials: {all: water}
+physics:
+- {type: heat, boundaries: {left: {type: temperature, T: 300}, right: {type: temperature, T: 310}}}
+'''
+
+
+def test_a_run_that_ends_leaves_a_number_being_typed_alone(app, tmp_path):
+    """The window went to the results, half the number went into the file and the rest into another field."""
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new(PLATE)
+    w.document.save(tmp_path / "plate.yaml")
+    w.show()
+    ended = []
+    w.runner.finished.connect(lambda status, folder: ended.append((status, folder)))
+    assert w.run()
+    line = typed_in(w, app, ("geometry",), "H", "7")
+    assert wait(app, lambda: bool(ended)), w.log.toPlainText()
+    assert ended[0][0] == "done" and w.pages.currentIndex() == 0
+    assert QtWidgets.QApplication.focusWidget() is line and line.text() == "7" and w.document.get(("geometry", "params", "H")) == "10[mm]"
+    line.undo()
+    w.close()
+
+
+def test_no_run_while_a_refused_number_stands_in_the_form(app, tmp_path):
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new(PLATE)
+    w.document.save(tmp_path / "plate.yaml")
+    w.show()
+    line = typed_in(w, app, (), "order", "2.5")
+    assert not w.run() and not w.check() and "Element order: Type a whole number." in w.statusBar().currentMessage()
+    line.selectAll()
+    QtTest.QTest.keyClicks(line, "1")
+    assert w.check() and w.document.get(("order",)) == 1
+    w.document.undo_stack.setClean()
+    w.close()
+
+
+def test_closing_asks_about_a_number_being_typed(app, tmp_path, monkeypatch):
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new(PLATE)
+    w.document.save(tmp_path / "plate.yaml")
+    w.show()
+    asked = []
+    box = QtWidgets.QMessageBox
+    for name in ("question", "warning"):
+        monkeypatch.setattr(box, name, lambda *a, **k: asked.append(a) or box.StandardButton.Cancel)
+    typed_in(w, app, ("geometry",), "H", "W_plate/4")
+    assert not w.close() and len(asked) == 1 and w.document.get(("geometry", "params", "H")) == "W_plate/4"
+    w.document.undo_stack.setClean()
+    assert w.close()
+
+
+def test_undo_in_the_menu_goes_through_the_notes(app):
+    from concursus.gui.app import Window
+    from concursus.gui.forms import LongEdit
+    w = Window()
+    w.document.new(PLATE)
+    w.document.set(("mesh", "h"), "3[mm]")
+    w.show()
+    w.document.select(())
+    w.activateWindow()
+    wait(app, lambda: True)
+    notes = w.form.page.findChild(LongEdit)
+    notes.setFocus()
+    notes.moveCursor(QtGui.QTextCursor.MoveOperation.End)
+    QtTest.QTest.keyClicks(notes, " abc")
+    w.a_undo.trigger()
+    assert notes.toPlainText() == "first" and w.document.get(("mesh", "h")) == "3[mm]"
+    w.redo()                                                    # the entry in the menu is grey, as the file has no step to go
+    assert notes.toPlainText() == "first abc"
+    w._flush()
+    assert w.document.get(("notes",)) == "first abc"
+    w.document.undo_stack.setClean()
+    w.close()
+
+
 def test_undo_in_the_menu_goes_through_the_open_cell(app):
     """In the menu bar of a Mac, where the line that is typed in keeps the focus."""
     from concursus.gui.app import Window

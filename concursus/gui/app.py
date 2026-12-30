@@ -16,7 +16,7 @@ from . import style
 from .dock import Dock
 from .document import Document
 from .filepane import FilePane, TextEditor
-from .forms import FormPanel, settings
+from .forms import FormPanel, LongEdit, settings
 from .results import ResultsWorkspace
 from .runner import Runner, command_text
 from .tree import ModelTree, ProblemsPanel
@@ -406,11 +406,15 @@ class Window(QtWidgets.QMainWindow):
         line = QtWidgets.QApplication.focusWidget()
         if isinstance(line, QtWidgets.QLineEdit) and line.isUndoAvailable():
             return line.undo()
+        if isinstance(line, LongEdit) and line.document().isModified():
+            return line.undo()
         self.document.undo_stack.undo()
 
     def redo(self):
         line = QtWidgets.QApplication.focusWidget()
         if isinstance(line, QtWidgets.QLineEdit) and (line.isRedoAvailable() or line.isModified()):
+            return line.redo()
+        if isinstance(line, LongEdit) and line.document().isRedoAvailable():
             return line.redo()
         self.document.undo_stack.redo()
 
@@ -466,11 +470,14 @@ class Window(QtWidgets.QMainWindow):
         errors, warnings = self.problems.counts()
         self.dock.show_tab("problems")
         self.dock.add_command(command_text(["check", str(self.document.path or "model.yaml")]))
-        if errors or warnings:
+        refused = self.form.refused()
+        if refused:
+            self.statusBar().showMessage(refused, 8000)
+        elif errors or warnings:
             self.statusBar().showMessage(f"{errors} to fix, {warnings} to look at. They are listed under Problems.", 8000)
         else:
             self.statusBar().showMessage("Nothing to fix. The model is ready to run.", 8000)
-        return not errors
+        return not errors and not refused
 
     def _ready(self):
         """Save before a run, since the run reads the file. False when there is something to fix first."""
@@ -478,6 +485,10 @@ class Window(QtWidgets.QMainWindow):
             self.statusBar().showMessage("A run is going on. Stop it first or wait for it.", 5000)
             return False
         self._flush()
+        refused = self.form.refused()
+        if refused:                                             # else it runs with another number than the one that stands there
+            self.statusBar().showMessage(refused, 8000)
+            return False
         self.document.validate_now()
         if self.problems.counts()[0]:
             self.dock.show_tab("problems")
@@ -530,7 +541,8 @@ class Window(QtWidgets.QMainWindow):
         if folder and status in ("done", "stopped"):
             self.result_folder = folder
             self.results.show_run(folder)
-            self.show_workspace(1)
+            if not self.form.typing():                          # else half a number goes into the file, and the rest elsewhere
+                self.show_workspace(1)
         if study and status == "done":
             self.dock.show_tab("log")
         runs = f"{self._kept} runs are" if self._kept > 1 else "The run is"

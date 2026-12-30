@@ -212,13 +212,34 @@ def forget_steps(line):
         line.setCursorPosition(pos)
 
 
+def all_selected(line):
+    return line.hasSelectedText() and line.selectedText() == line.text()
+
+
+def of_the_model(w):
+    """Whether a widget stands in the form of the model, and not in the settings of a picture on the Results page."""
+    while w is not None and not isinstance(w, FormPanel):
+        w = w.parentWidget()
+    return w is not None
+
+
 def undo_is_for_the_file(line, e):
     """Whether Undo or Redo pressed in a line is for the model file: when the line has no step of its own to go. While a number
     is half typed the file stays as it is, or that number would end up beside another unit."""
     keys = QtGui.QKeySequence.StandardKey
-    if e.type() != QtCore.QEvent.Type.ShortcutOverride or line.isModified():
+    if e.type() != QtCore.QEvent.Type.ShortcutOverride or line.isModified() or not of_the_model(line):
         return False
     return (e.matches(keys.Undo) and not line.isUndoAvailable()) or (e.matches(keys.Redo) and not line.isRedoAvailable())
+
+
+class _Names(QtWidgets.QCompleter):
+    """The list of names under a line. Qt keeps the end of the typing from the line while the list is open, so the list goes first."""
+
+    def eventFilter(self, line, e):
+        if e.type() == QtCore.QEvent.Type.FocusOut and line is self.widget() and \
+                e.reason() not in (Qt.FocusReason.PopupFocusReason, Qt.FocusReason.ActiveWindowFocusReason):
+            self.popup().hide()
+        return super().eventFilter(line, e)
 
 
 class ExprEdit(QtWidgets.QLineEdit):
@@ -234,7 +255,7 @@ class ExprEdit(QtWidgets.QLineEdit):
         self._completer = None
         self._shown, self._refused, self.entered = "", False, False
         if names:
-            c = QtWidgets.QCompleter(sorted(set(names), key=str.lower), self)
+            c = _Names(sorted(set(names), key=str.lower), self)
             c.setWidget(self)
             c.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
             c.activated[str].connect(self._insert)
@@ -251,7 +272,8 @@ class ExprEdit(QtWidgets.QLineEdit):
     def settled(self):
         """The text has gone to the file. The field forgets its own steps back, which hold the number but not the unit beside it."""
         self._shown, self._refused = self.text(), False
-        forget_steps(self)
+        if of_the_model(self):
+            forget_steps(self)
 
     def refused(self, before):
         """The text cannot be used. It stays to be corrected, and Undo brings back ``before``, which the file still has."""
@@ -297,10 +319,12 @@ class ExprEdit(QtWidgets.QLineEdit):
             return
         if text == self.text():
             return self.settled()                               # else Redo brings back digits typed before this step of the file
-        pos = self.cursorPosition()
+        pos, whole = self.cursorPosition(), self.hasFocus() and all_selected(self)
         self.setText(text)
         self._shown, self._refused = text, False
         self.setCursorPosition(min(pos, len(text)) if self.hasFocus() else 0)
+        if whole:
+            self.selectAll()
 
     def _word(self):
         m = re.search(r"[A-Za-z_][\w.]*$", self.text()[: self.cursorPosition()])
@@ -336,6 +360,20 @@ class ExprEdit(QtWidgets.QLineEdit):
 
     def lines(self):
         return [self]
+
+
+def successor(w):
+    """The widget that stands for ``w`` now, when its form or its row was built again while an event was on its way to it. The
+    names of the widgets around it tell the Q of one domain from the Q of the whole module."""
+    names, panel = [], w
+    while panel is not None and not isinstance(panel, FormPanel):
+        names += [panel.objectName()] if ":" in panel.objectName() else []
+        panel = panel.parentWidget()
+    new = panel.page if panel is not None else None
+    for name in reversed(names):                                # the old ones are there until Qt deletes them
+        found = [x for x in new.findChildren(QtWidgets.QWidget, name) if x is not w] if new is not None else []
+        new = found[-1] if found else None
+    return new
 
 
 class UnitButton(QtWidgets.QToolButton):
@@ -380,10 +418,7 @@ class UnitButton(QtWidgets.QToolButton):
             return super().mousePressEvent(e)
         if self.isVisible():
             return self.open()
-        panel = self.parentWidget()                             # the form was built again just now, and its new button is not shown yet
-        while panel is not None and not isinstance(panel, FormPanel):
-            panel = panel.parentWidget()
-        new = panel.page.findChild(UnitButton, self.objectName()) if panel is not None and panel.page is not None else None
+        new = successor(self)                                   # the form was built again just now, and its new button is not shown yet
         if new is not None and new.isEnabled():
             QtCore.QTimer.singleShot(0, new, new.open)
 
@@ -425,7 +460,7 @@ class UnitButton(QtWidgets.QToolButton):
         menu = QtWidgets.QMenu(self.owner() if self.owner else self)
         texts, si = self.typing() if self.typing else None, None if self.free else self.si
         if texts and any(texts):
-            got = entry.standing(texts, si, now)
+            got = entry.standing(texts, si, now, len(self.lines()) < 2)
             if got is None:
                 menu.addAction("A formula has its units written inside it, as in 2[mm]*n.").setEnabled(False)
                 return menu
@@ -648,8 +683,14 @@ class _CellLine(QtWidgets.QStyledItemDelegate):
     along with its unit button and with Undo the way a field does."""
 
     def setEditorData(self, line, index):
-        if not (isinstance(line, QtWidgets.QLineEdit) and line.isModified()):
-            super().setEditorData(line, index)
+        if not isinstance(line, QtWidgets.QLineEdit):
+            return super().setEditorData(line, index)
+        if line.isModified() or line.text() == as_text(index.data()):
+            return
+        whole = all_selected(line)
+        super().setEditorData(line, index)
+        if whole:                                               # the next number typed replaces this one
+            line.selectAll()
 
     def eventFilter(self, line, e):
         if isinstance(line, QtWidgets.QLineEdit):
@@ -664,6 +705,28 @@ class _CellLine(QtWidgets.QStyledItemDelegate):
 
 class _Cells(QtWidgets.QTableWidget):
     """A table in which Tab goes from one cell that can be typed in to the next."""
+
+    def _new(self):
+        """The table in place of this one, when the text just handed over has built the form again."""
+        new = successor(self.parentWidget()) if not self.isVisible() else None
+        return new.table if isinstance(new, NameTable) else None
+
+    def mousePressEvent(self, e):
+        super().mousePressEvent(e)
+        new = self._new()
+        if new is not None:                                     # the click counts there
+            new.setCurrentCell(self.currentRow(), self.currentColumn())
+
+    def closeEditor(self, line, hint):
+        """Tab goes on in the new table. This one would open its own next cell, and take the keyboard along when it is deleted."""
+        new, hints = self._new(), QtWidgets.QAbstractItemDelegate.EndEditHint
+        if new is None or hint not in (hints.EditNextItem, hints.EditPreviousItem):
+            return super().closeEditor(line, hint)
+        super().closeEditor(line, hints.NoHint)
+        go = QtWidgets.QAbstractItemView.CursorAction
+        to = new.moveCursor(go.MoveNext if hint == hints.EditNextItem else go.MovePrevious, Qt.KeyboardModifier.NoModifier)
+        if to.isValid():
+            QtCore.QTimer.singleShot(0, new, lambda: (new.setCurrentIndex(to), new.edit(to)))
 
     def moveCursor(self, action, modifiers):
         to, go = super().moveCursor(action, modifiers), QtWidgets.QAbstractItemView.CursorAction
@@ -696,7 +759,7 @@ class NameTable(QtWidgets.QWidget):
         box = QtWidgets.QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(4)
-        self.quantities = lambda text: [text]                   # the values in a cell that share its unit
+        self.quantities = lambda name, text: [text]             # the values in a cell that share its unit
         t = self.table = _Cells(0, len(headers))
         t.setItemDelegate(_CellLine(t))
         t.setHorizontalHeaderLabels(list(headers))
@@ -780,7 +843,11 @@ class NameTable(QtWidgets.QWidget):
         key = self._keys[at] if 0 <= at < old else None
         self._filling = True
         try:
-            if keys != self.names() or (len(keys) != len(self._keys) and t.state() != t.State.EditingState):
+            if keys == self.names() and "" in self._keys and t.state() != t.State.EditingState:     # only the row without a name goes
+                t.removeRow(self._keys.index(""))
+                self._keys.remove("")
+                self._fit()
+            if keys != self.names():
                 t.setRowCount(0)
                 t.setRowCount(len(rows))
                 self._keys = keys
@@ -842,7 +909,7 @@ class NameTable(QtWidgets.QWidget):
         """The values of a row that is open for typing now, or None."""
         ed, now = self._editor(), self.table.currentIndex()
         open_ = ed is not None and 0 <= now.row() < len(self._keys) and self._keys[now.row()] == key
-        return [t.strip() for t in self.quantities(ed.text())] if open_ and now.column() == self.unit_col - 1 else None
+        return [t.strip() for t in self.quantities(key, ed.text())] if open_ and now.column() == self.unit_col - 1 else None
 
     def _pick(self, key, unit, convert):
         """A value that is still being typed takes the unit picked beside it, and is not written without one first."""
@@ -954,6 +1021,9 @@ class SpeciesEdit(QtWidgets.QWidget):
 
     def _cell(self, name, col, text):
         key = self.KEYS[col]
+        if key == "D" and not text:
+            self.table.set_problem(f"{name} needs a value for D. Use Remove to take it out.")
+            return QtCore.QTimer.singleShot(0, self, lambda: self.put(self.value))
         self._set(name, key, entry.typed(text, self.SI[key], self.table.unit(name) if key == "D" else ""))
 
     def _pick(self, name, to, convert):
@@ -1046,7 +1116,8 @@ class ParamForm(QtWidgets.QWidget):
         self._values = dict(values or {})
         self._names, self._domains, self._boundaries = list(names or []), list(domains or []), list(boundaries or [])
         self._dim, self._options = dim, dict(options or {})
-        self._editors, self._hints, self._problems, self._local, self._units = {}, {}, {}, set(), {}
+        self._waiting = set()                                   # emptied fields that a unit was picked for
+        self._editors, self._hints, self._problems, self._local, self._units = {}, {}, {}, {}, {}
         grid = QtWidgets.QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(8)
@@ -1066,8 +1137,9 @@ class ParamForm(QtWidgets.QWidget):
             if w is not ed:
                 w.setObjectName(f"field:{p.name}:{i}")
         ed.committed.connect(lambda raw, key=p.name: self._commit(key, raw))
-        if isinstance(ed, ExprEdit):
-            ed.textChanged.connect(lambda text, key=p.name: self._back(key, text))
+        if isinstance(ed, (ExprEdit, VectorEdit)):
+            for line in ed.lines():
+                line.textChanged.connect(lambda text, key=p.name, line=line: self._back(key, text, line))
         unit = p.unit or ""
         hint = p.help if p.help and len(p.help) <= self.SHORT and self.hints else ""
         tip = p.help or ""
@@ -1191,7 +1263,7 @@ class ParamForm(QtWidgets.QWidget):
         """Show values from the file. A field that is being typed in keeps its text and its caret."""
         self._values = dict(values or {})
         for key in [k for k in self._local if not any(w.hasFocus() for w in self._editors[k].lines())]:
-            self._local.discard(key)                            # what could not be used gives way to what the file has
+            self._local.pop(key)                                # what could not be used gives way to what the file has
             self.set_problem(key, None)
         for key, ed in self._editors.items():
             p, v = self.params[key], self._values.get(key)
@@ -1255,9 +1327,12 @@ class ParamForm(QtWidgets.QWidget):
         p, ed, u, texts = self.params[key], self._editors[key], self._units[key], self._texts(key)
         if not any(texts):
             u.show_unit(to)
+            for f in ed.lines():
+                f._shown = None                                 # the number the file has stood in another unit
+            self._waiting.add(key)
             return self._defaults(p, to)
         try:
-            new = entry.repick(texts, p.unit, u.unit, to, convert)
+            new = entry.repick(texts, p.unit, u.unit, to, convert, len(ed.lines()) == 1)
         except (ExprError, ArithmeticError, ValueError):
             return
         for f in ed.lines():
@@ -1271,7 +1346,7 @@ class ParamForm(QtWidgets.QWidget):
         """What stands in the field of a setting with a unit, a text for each number."""
         p, ed = self.params[key], self._editors[key]
         if p.kind == "vector" and ed.listed:
-            return [as_text(t) for t in split_items(ed.fields[0].text())]
+            return [as_text(t) for t in split_items(ed.fields[0].text())] or [""]
         return [f.text().strip() for f in ed.lines()]
 
     def _canon(self, p, v):
@@ -1328,15 +1403,16 @@ class ParamForm(QtWidgets.QWidget):
 
     def _commit(self, key, raw):
         p = self.params[key]
+        self._waiting.discard(key)
         try:
             new = self._parse(p, raw)
         except ExprError as exc:
-            self._local.add(key)
+            self._local[key] = str(exc)
             if isinstance(self._editors[key], ExprEdit):
                 self._editors[key].refused(as_text(self._values.get(key)))
             return self.set_problem(key, str(exc))
         if key in self._local:
-            self._local.discard(key)
+            self._local.pop(key)
             self.set_problem(key, None)
         if self._canon(p, new) != self._canon(p, self._values.get(key)):
             if new is None:
@@ -1347,11 +1423,15 @@ class ParamForm(QtWidgets.QWidget):
         if key in self._units:
             self._show(key)
 
-    def _back(self, key, text):
-        """A text that could not be used was undone: the field shows what the file has again."""
+    def _back(self, key, text, line):
+        """A text that could not be used was undone, or an emptied field: it shows what the file has again, with its unit."""
         if key in self._local and text == as_text(self._values.get(key)):
-            self._local.discard(key)
+            self._local.pop(key)
             self.set_problem(key, None)
+            line._shown, line._refused = text, False
+        if key in self._waiting and text and not line.isUndoAvailable():
+            self._waiting.discard(key)
+            self._show(key)
 
     # ---- problems
     def set_problem(self, key, message):
@@ -1367,6 +1447,15 @@ class ParamForm(QtWidgets.QWidget):
         pr.setText(message or "")
         pr.setToolTip(message or "")
         pr.setVisible(bool(message))
+
+    def unused(self):
+        """The texts that could not be used, as {name of the setting: message}."""
+        return dict(self._local)
+
+    def mark_local(self):
+        """Mark the fields with a text that could not be used. The file knows nothing of them."""
+        for key, message in self._local.items():
+            self.set_problem(key, message)
 
     def problem(self, key):
         return self._problems[key].text()
@@ -1584,15 +1673,33 @@ class FormPanel(QtWidgets.QScrollArea):
             QtCore.QTimer.singleShot(0, self, lambda: self.verticalScrollBar().setValue(place))
         self._show_problems()
 
+    def typing(self):
+        """Whether something in this form is half typed."""
+        w = QtWidgets.QApplication.focusWidget()
+        return w is not None and self.isAncestorOf(w) and (isinstance(w, QtWidgets.QLineEdit) and w.isModified()
+                                                           or isinstance(w, LongEdit) and w.document().isModified())
+
+    def refused(self):
+        """What to say of a text that stands in this form and could not be used, or ''."""
+        forms = self.page.findChildren(ParamForm) if self.page is not None else []
+        return next((f"{f.params[k].label}: {message}" for f in forms for k, message in f.unused().items()), "")
+
     def flush(self):
         """Hand over a number that is still being typed, as leaving its field would, before the file is saved, checked or run."""
         w, page = QtWidgets.QApplication.focusWidget(), self.page
-        if page is None or w is None or not page.isAncestorOf(w) or not isinstance(w, (QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit)):
+        kinds = (QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit, Combo)
+        if page is None or w is None or not page.isAncestorOf(w) or not isinstance(w, kinds):
             return
-        key = self._focus_key()
+        key, pos = self._focus_key(), w.cursorPosition() if isinstance(w, QtWidgets.QLineEdit) else 0
         w.clearFocus()
         if QtWidgets.QApplication.focusWidget() is None:
             self._restore_focus(key)
+        table = QtWidgets.QApplication.focusWidget()
+        if isinstance(table, _Cells) and w is not table and table.currentIndex().isValid():     # the cell goes on being typed in
+            table.edit(table.currentIndex())
+            line = QtWidgets.QApplication.focusWidget()
+            if isinstance(line, QtWidgets.QLineEdit):
+                line.setCursorPosition(min(pos, len(line.text())))
 
     def _focus_key(self):
         """Where the cursor is: the names of the widgets around it, and its place in the line or the table."""
@@ -1636,6 +1743,8 @@ class FormPanel(QtWidgets.QScrollArea):
             return
         for fn in self._targets.values():
             fn(None)
+        for form in self.page.findChildren(ParamForm):
+            form.mark_local()
         try:
             problems = list(self.document.problems_at(self._path))
         except Exception:                                       # noqa: BLE001
@@ -1972,16 +2081,16 @@ class FormPanel(QtWidgets.QScrollArea):
         self._value_table(table, path, lambda name: None, more=more)
         page.hint("Type a unit after the number, as in 25 mm, or pick one beside it. A number without a unit is taken in SI units.")
 
-    def _value_table(self, table, base, si_of, several=False, more=None, empty=None, step_of=lambda name: False):
+    def _value_table(self, table, base, si_of, several=False, more=None, step_of=lambda name: False):
         """Tie a table with the columns name, value and Unit to the mapping at ``base``. ``si_of(name)`` is the SI unit of a
         value, '' for a plain number and None where any unit can stand. ``several`` is for the values of a sweep.
-        ``more(name, text)`` gives the cells after the unit, ``empty`` is written for a value that was cleared, and
-        ``step_of(name)`` tells whether a value is a temperature difference."""
+        ``more(name, text)`` gives the cells after the unit, and ``step_of(name)`` tells whether a value is a temperature
+        difference. A value that was cleared stays in the file."""
         base = tuple(base)
 
-        def parts(text, by_hand=False):
-            return entry.swept(text, by_hand) if several else ([text], lambda new: new[0])
-        table.quantities = lambda text: parts(text, True)[0]
+        def parts(text, by_hand=False, si=None):
+            return entry.swept(text, by_hand, si) if several else ([text], lambda new: new[0])
+        table.quantities = lambda name, text: parts(text, True, si_of(name))[0]
 
         def raw():
             value = self._get(base, {})
@@ -2002,13 +2111,10 @@ class FormPanel(QtWidgets.QScrollArea):
 
         def edit(name, _, text):
             if not text:
-                if empty is None:
-                    table.set_problem(f"{name} needs a value. Use Remove to take it out.")
-                else:
-                    self._write((*base, name), empty)
+                table.set_problem(f"{name} needs a value. Use Remove to take it out.")
                 return later()
             table.set_problem(None)
-            texts, build = parts(text, True)
+            texts, build = parts(text, True, si_of(name))
             read = entry.typed_together(texts, si_of(name), table.unit(name))
             self._write((*base, name), text if read == [t.strip() for t in parts(text)[0]] else build(read))
             later()
@@ -2020,7 +2126,7 @@ class FormPanel(QtWidgets.QScrollArea):
 
         def pick(name, to, convert):
             text = table.text(name, table.unit_col - 1)
-            texts, build = parts(text, True)
+            texts, build = parts(text, True, si_of(name))
             if not any(t.strip() for t in texts):               # a cleared cell: the number in the file stays
                 return later()
             try:
@@ -2029,8 +2135,8 @@ class FormPanel(QtWidgets.QScrollArea):
                 return fill()
             if new is None:                                     # a formula was typed just now
                 return edit(name, None, text)
-            if not self._write((*base, name), build(new)):
-                fill()
+            self._write((*base, name), build(new))
+            fill()                                              # also when the file had this value: the cell still shows what was typed
         table.cell_edited.connect(edit)
         table.unit_picked.connect(pick)
         self._table_target(base, table)
@@ -2345,7 +2451,7 @@ class FormPanel(QtWidgets.QScrollArea):
             self._rename_key((*base, old), new) if old else self._write((*base, new), "0")
         table.renamed.connect(rename)
         table.removed.connect(lambda name: self._remove_tidy((*base, name), len(path)))
-        self._value_table(table, base, self.document.field_unit, empty="0")
+        self._value_table(table, base, self.document.field_unit)
 
     def _bcs(self, kind):
         try:
@@ -2457,7 +2563,13 @@ class FormPanel(QtWidgets.QScrollArea):
         table = page.add(NameTable(("Region", "Element size", "Unit"), add_text=None))
         table.setObjectName("table:refine")
         table.removed.connect(lambda name: self._remove_tidy((*base, name), len(path)))
-        table.renamed.connect(lambda old, new: old and self._rename_key((*base, old), new))
+
+        def rename(old, new):
+            if new in table.names():
+                return table.set_problem(f"{new} has a row of its own already.")
+            table.set_problem(None)
+            old and self._rename_key((*base, old), new)
+        table.renamed.connect(rename)
         self._value_table(table, base, lambda name: "m")
         regions = [r for r in dict.fromkeys([*self._domains(), *self._boundaries()]) if r not in (self._get(base, {}) or {})]
         self._parts.append(lambda: list(self._get(base, {}) or {}))
@@ -2556,8 +2668,11 @@ class FormPanel(QtWidgets.QScrollArea):
             if not is_name(new) or new in (self._get(path[:-1], {}) or {}):
                 form.set_values({"name": as_text(path[-1])})
                 return form.set_problem("name", f"{what} needs a name of its own made of letters, digits and underscores.")
+            focus = self._focus_key()                           # the field just clicked, or the next one after Tab
             if self._rename_key(path, new):
                 self.document.select((*path[:-1], new))
+                if focus:
+                    self._restore_focus(focus)
         form.edited.connect(rename)
         page.add(form)
 
@@ -2625,7 +2740,13 @@ class FormPanel(QtWidgets.QScrollArea):
                 set_role(line, "hint" if fine else "problem")
                 repolish(line)
         table.removed.connect(lambda name: self._write((*base, name), None))
-        table.renamed.connect(lambda old, new: old and self._rename_key((*base, old), new))
+
+        def rename(old, new):
+            if new in table.names():
+                return table.set_problem(f"{new} has a row of its own already.")
+            table.set_problem(None)
+            old and self._rename_key((*base, old), new)
+        table.renamed.connect(rename)
         self._value_table(table, base, self._unit_of, several=True, step_of=self._is_difference)
         self._refreshers.append(count)
         count()

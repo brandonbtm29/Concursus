@@ -54,23 +54,29 @@ def _words(v):
     return ", ".join(str(x) for x in v) if isinstance(v, (list, tuple)) else "" if v is None else str(v)
 
 
+def _at(value, path):
+    """What stands at a path of the model, or None."""
+    for k in path:
+        try:
+            value = value[k]
+        except (KeyError, IndexError, TypeError):
+            return None
+    return value
+
+
 class _Edit(QtGui.QUndoCommand):
     """One change of the whole text, kept as the text before and after."""
 
     def __init__(self, doc, old, new, label):
         super().__init__(label)
         self.doc, self.old, self.new = doc, old, new
-        self.before, self.after = doc.selection, None           # what was selected on either side of it
+        self.before = doc.selection                             # what was selected before it
 
     def redo(self):
-        self.doc._show(self.new)
-        if self.after is not None:
-            self.doc._still(self.after)
+        self.doc._step(self.new, None)
 
     def undo(self):
-        self.after = self.doc.selection
-        self.doc._show(self.old)
-        self.doc._still(self.before)
+        self.doc._step(self.old, self.before)
 
 
 class Document(QtCore.QObject):
@@ -239,9 +245,22 @@ class Document(QtCore.QObject):
             self.selection, self.last_edit = path, None
             self.selected.emit(path)
 
-    def _still(self, other):
-        """After Undo or Redo: when what is selected is gone, as after a new name, select ``other`` or what is nearest."""
-        if self.node(self.selection) is None:
+    def _step(self, text, other):
+        """Show another text and keep the entry selected that was, by its content when a list got longer or shorter and by its
+        place among its neighbours when it has another name. When it is gone, select ``other`` or what is nearest."""
+        path, was = self.selection, self._good
+        self._show(text)
+        for k, key in enumerate(path):
+            a, b, entry = _at(was, path[:k]), _at(self._good, path[:k]), _at(was, path[:k + 1])
+            if isinstance(a, list) and isinstance(b, list) and len(a) != len(b) and entry is not None and entry in b:
+                to = key if key < len(b) and b[key] == entry else b.index(entry)
+                return self.select((*path[:k], to, *path[k + 1:]))
+            if isinstance(a, dict) and isinstance(b, dict) and len(a) == len(b) and key in a and key not in b:
+                name = list(b)[list(a).index(key)]
+                if name not in a:
+                    return self.select((*path[:k], name, *path[k + 1:]))
+        if self.spec is not None and _at(self._good, path) is None and self.node(path) is None:
+            other = path if other is None else other
             self.select(other if self.node(other) is not None else self.nearest(other))
 
     def nearest(self, path):

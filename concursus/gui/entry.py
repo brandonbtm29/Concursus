@@ -77,7 +77,7 @@ def typed(text, si=None, unit=""):
     q = split(t)
     if q and q[1]:
         return join(*q)
-    m = re.fullmatch(rf"({NUMBER})\s*((?:1\s*/\s*)?[{_LETTER}].*)", t)
+    m = re.fullmatch(rf"({NUMBER})\s*((?:(?<![\d.])1\s*/\s*)?[{_LETTER}].*)", t)     # the 1 of 0.1/s belongs to the number
     if m and not re.search(r"[\[\]=<>,+]", m.group(2)):          # 25 mm, 25mm, 5 W/(m K), 3 1/min
         word = units.tidy(m.group(2))
         if si == "K":
@@ -151,27 +151,28 @@ def convertible(unit, to):
     return a is not None and b is not None and a[:-1] == b[:-1] and a[-1] == b[-1]
 
 
-def standing(texts, si, unit):
+def standing(texts, si, unit, one=True):
     """The numbers of the texts in a field and the unit they stand in; ``unit`` is the one beside them. The unit is None for
-    quantities in different units, or in one that does not fit. None when one of the texts is a formula."""
-    now = typed_together(texts, si, unit)
+    quantities in different units, or in one that does not fit. None when one of the texts is a formula. ``one`` tells that the
+    texts stand in one line, where a unit after the last is for all of them."""
+    now = typed_together(texts, si, unit) if one else [typed(t, si, unit) for t in texts]
     parts = [split(t) if t else ("", "") for t in now]
     if None in parts:
         return None
     return shared(now, si) or ([n for n, _ in parts], None)
 
 
-def repick(texts, si, unit, to, convert):
+def repick(texts, si, unit, to, convert, one=True):
     """What the texts of a field become when the unit ``to`` is picked for them; ``unit`` stood beside them until now.
     None when one of them is a formula. Quantities in different units, or in one that does not fit, keep their numbers."""
-    got = standing(texts, si, unit)
+    got = standing(texts, si, unit, one)
     if got is None:
         return None
     numbers, now = got
     return together(change(numbers, now or si or "", to or si or "", convert and now is not None), to)
 
 
-def swept(text, by_hand=False):
+def swept(text, by_hand=False, si=None):
     """The quantities in the values of a sweep and what puts them back: '1[mm]:5[mm]:9' holds the first two. ``by_hand`` is
     for a text just typed, in which a unit at the end is for the whole range: 5:15:5 mm."""
     t = str(text).strip()
@@ -180,7 +181,7 @@ def swept(text, by_hand=False):
         log = parts[0].strip() == "log"
         ends = parts[1:3] if log else parts[:2]
         rest = parts[3:] if log else parts[2:]
-        last = split(typed(rest[-1])) if by_hand and rest else None
+        last = split(typed(rest[-1], si)) if by_hand and rest else None
         if last and last[1] and len(ends) == 2 and all((split(e) or ("", "?"))[1] == "" for e in ends):
             ends, rest = [join(e.strip(), last[1]) for e in ends], [*rest[:-1], last[0]]
         return ends, lambda new: ":".join([*(["log"] if log else []), *new, *(r.strip() for r in rest)])
