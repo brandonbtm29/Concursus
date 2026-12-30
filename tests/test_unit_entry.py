@@ -1293,6 +1293,40 @@ def test_two_rows_cannot_have_one_name(window, path, name, old, new):
     assert doc.text == before and "row of its own" in t.problem.text() and old in t.names()
 
 
+@pytest.mark.parametrize("path, name, row, col, typed, says", [
+    (("parameters",), "parameters", 0, 0, "t", "taken"), (("parameters",), "parameters", 0, 1, "", "needs a value"),
+    (("sweeps", "s1"), "sweep", 0, 0, "n", "row of its own"), (("mesh",), "refine", 0, 0, "right", "row of its own"),
+    (("physics", 0), "initial", 0, 1, "", "needs a value"), (("physics", 1), "species", 0, 1, "", "needs a value"),
+    (("physics", 1), "species", 0, 0, "B", "a name of its own")])
+def test_the_reason_stays_when_the_check_comes(window, path, name, row, col, typed, says):
+    """The check of the edit before it came a moment later and took the reason away."""
+    doc = window[0]
+    doc.set(("mesh", "refine", "right"), "0.5[mm]")
+    at(window, path, "")
+
+    def there():
+        return table(window, name) if name != "species" else window[1].page.findChild(forms.SpeciesEdit).table
+    before = doc.text
+    QtTest.QTest.keyClick(open_cell(there(), row, typed, col), Qt.Key.Key_Return)
+    settle()
+    doc.validate_now()
+    assert doc.text == before and says in there().problem.text() and there().problem.isVisible()
+    QtTest.QTest.keyClick(open_cell(there(), row, "3", 1), Qt.Key.Key_Return)
+    settle()
+    assert doc.text != before and says not in there().problem.text()
+
+
+def test_the_reason_a_domain_stays_ticked_stays_too(window):
+    doc = window[0]
+    at(window, ("physics", 0), "Q")
+    form = window[1].page.findChild(forms.ParamForm, "form:domains")
+    next(iter(form.editor("domains").boxes.values())).click()
+    doc.validate_now()
+    assert "at least one" in form.problem("domains")
+    doc.set(("physics", 0, "Q"), "3[W/m^3]")
+    assert form.problem("domains") == ""
+
+
 def test_a_cleared_cell_keeps_a_starting_value_and_a_diffusivity(window):
     """T became 0 K and D left the file, where the solver has a value of its own."""
     doc = window[0]

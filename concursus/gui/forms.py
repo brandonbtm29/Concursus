@@ -796,7 +796,7 @@ class NameTable(QtWidgets.QWidget):
             row.addWidget(self.remove_button)
         row.addStretch(1)
         box.addLayout(row)
-        self.problem = label("", "problem")
+        self.problem, self._told, self._found = label("", "problem"), "", ""
         self.problem.hide()
         box.addWidget(self.problem)
         self._fit()
@@ -942,8 +942,19 @@ class NameTable(QtWidgets.QWidget):
         self._filling = False
 
     def set_problem(self, message):
-        self.problem.setText(message or "")
-        self.problem.setVisible(bool(message))
+        """Tell why an edit was refused. It stands there until the file changes. None takes it away."""
+        self._told = message or ""
+        self._tell()
+
+    def set_found(self, message):
+        """Show what the check of the model found here. It comes a moment after an edit and leaves the other message alone."""
+        self._found = message or ""
+        self._tell()
+
+    def _tell(self):
+        text = "\n".join(t for t in (self._told, self._found) if t)
+        self.problem.setText(text)
+        self.problem.setVisible(bool(text))
 
     def add_row(self):
         """Open a new row for typing its name."""
@@ -1120,6 +1131,7 @@ class ParamForm(QtWidgets.QWidget):
         self._names, self._domains, self._boundaries = list(names or []), list(domains or []), list(boundaries or [])
         self._dim, self._options = dim, dict(options or {})
         self._waiting = set()                                   # emptied fields that a unit was picked for
+        self.told = {}                                          # why a choice was refused, until the file changes
         self._editors, self._hints, self._problems, self._local, self._units = {}, {}, {}, {}, {}
         grid = QtWidgets.QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
@@ -1456,8 +1468,8 @@ class ParamForm(QtWidgets.QWidget):
         return dict(self._local)
 
     def mark_local(self):
-        """Mark the fields with a text that could not be used. The file knows nothing of them."""
-        for key, message in self._local.items():
+        """Mark the fields with a text that could not be used or a choice that was refused. The file knows nothing of them."""
+        for key, message in {**self.told, **self._local}.items():
             self.set_problem(key, message)
 
     def problem(self, key):
@@ -1636,6 +1648,8 @@ class FormPanel(QtWidgets.QScrollArea):
             return
         if self._sig() != self._signature:
             return self._rebuild()
+        for part in (*self.page.findChildren(NameTable), *self.page.findChildren(ParamForm)):
+            part.set_problem(None) if isinstance(part, NameTable) else part.told.clear()
         for fn in self._refreshers:
             fn()
         self._show_problems()
@@ -2168,7 +2182,7 @@ class FormPanel(QtWidgets.QScrollArea):
         self._tables.add(path)
 
         def show(message):
-            table.set_problem(message)
+            table.set_found(message)
             rows = {line.split(":", 1)[0] for line in (message or "").split("\n") if ":" in line}
             table.set_marks({name: "error" for name in rows})
         self._targets[path] = show
@@ -2376,7 +2390,8 @@ class FormPanel(QtWidgets.QScrollArea):
             def write(key, value):
                 if not value:
                     form.set_values({"domains": self._get((*path, "domains")) or doms})
-                    return form.set_problem("domains", "Keep at least one domain ticked.")
+                    form.told["domains"] = "Keep at least one domain ticked."
+                    return form.mark_local()
                 form.set_problem("domains", None)
                 self._write((*path, "domains"), None if set(value) == set(doms) else [d for d in doms if d in value])
             form = self._form(page, [Param("domains", "Solved in", kind="names")], path, "domains", options={"domains": doms},
