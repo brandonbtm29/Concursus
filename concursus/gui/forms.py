@@ -233,13 +233,16 @@ def undo_is_for_the_file(line, e):
 
 
 class _Names(QtWidgets.QCompleter):
-    """The list of names under a line. Qt keeps the end of the typing from the line while the list is open, so the list goes first."""
+    """The list of names under a line. Qt keeps the end of the typing from the line while the list is open, so the list goes first.
+    The line's window stays the active one, as with the list of units."""
 
-    def eventFilter(self, line, e):
-        if e.type() == QtCore.QEvent.Type.FocusOut and line is self.widget() and \
+    def eventFilter(self, w, e):
+        if e.type() == QtCore.QEvent.Type.FocusOut and w is self.widget() and \
                 e.reason() not in (Qt.FocusReason.PopupFocusReason, Qt.FocusReason.ActiveWindowFocusReason):
             self.popup().hide()
-        return super().eventFilter(line, e)
+        elif e.type() == QtCore.QEvent.Type.WindowActivate and w is not self.widget():
+            QtWidgets.QApplication.setActiveWindow(self.widget().window())
+        return super().eventFilter(w, e)
 
 
 class ExprEdit(QtWidgets.QLineEdit):

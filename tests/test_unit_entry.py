@@ -1138,7 +1138,8 @@ def test_the_unit_of_a_value_for_one_domain_stays_with_it(window):
     assert dict(doc.get(("physics", 0, "per_domain", "domain"))) == {"Q": "7[kW/m^3]"}
 
 
-def test_a_name_is_taken_while_the_list_of_names_is_open(window):
+@pytest.mark.parametrize("active", ["the window", "the list"])  # the second is what Qt does on macOS without a screen
+def test_a_name_is_taken_while_the_list_of_names_is_open(window, active):
     """Qt keeps the end of the typing from the line then. A run used the old number."""
     doc, panel = window
     doc.set(("parameters", "W_pl"), "5[mm]")
@@ -1147,6 +1148,10 @@ def test_a_name_is_taken_while_the_list_of_names_is_open(window):
     write(field, "W_pl")
     settle()
     assert field._completer.popup().isVisible()
+    if active == "the list":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            QtWidgets.QApplication.setActiveWindow(field._completer.popup())
     panel.flush()
     settle()
     assert doc.get(H) == "W_pl" and field.hasFocus() and not field._completer.popup().isVisible()
