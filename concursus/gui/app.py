@@ -16,7 +16,7 @@ from . import style
 from .dock import Dock
 from .document import Document
 from .filepane import FilePane, TextEditor
-from .forms import FormPanel, settings
+from .forms import FormPanel, LongEdit, settings
 from .results import ResultsWorkspace
 from .runner import Runner, command_text
 from .tree import ModelTree, ProblemsPanel
@@ -39,7 +39,7 @@ class _Mesher(QtCore.QThread):
         try:
             from ..model import KERNEL, Model
             with KERNEL:                                        # one user of the mesher at a time
-                model = Model(self.spec)
+                model = Model(self.spec, check_units=False)     # units are listed under Problems
                 model.mesh
             self.done.emit(model, "")
         except Exception as exc:                                # noqa: BLE001
@@ -202,9 +202,12 @@ class Window(QtWidgets.QMainWindow):
         files.addAction("Save as...", self.save_as, QtGui.QKeySequence("Ctrl+Shift+S"))
         files.addSeparator()
         self.a_undo = self.document.undo_stack.createUndoAction(self, "Undo")
-        self.a_undo.setShortcut(QtGui.QKeySequence.StandardKey.Undo)
         self.a_redo = self.document.undo_stack.createRedoAction(self, "Redo")
-        self.a_redo.setShortcut(QtGui.QKeySequence.StandardKey.Redo)
+        for action, keys, slot in ((self.a_undo, QtGui.QKeySequence.StandardKey.Undo, self.undo),
+                                   (self.a_redo, QtGui.QKeySequence.StandardKey.Redo, self.redo)):
+            action.setShortcuts(keys)
+            action.triggered.disconnect()
+            action.triggered.connect(slot)
         files.addActions([self.a_undo, self.a_redo])
         files.addSeparator()
         files.addAction("Add the app icon", self.add_icon)
@@ -313,7 +316,7 @@ class Window(QtWidgets.QMainWindow):
         try:
             from ..model import Model
             from ..validate import shape_of
-            self.shape3d.set_model(Model(spec, geometry=shape_of(spec)))
+            self.shape3d.set_model(Model(spec, geometry=shape_of(spec), check_units=False))
         except Exception:                                       # noqa: BLE001
             self.shape3d.set_model(None)
 
@@ -398,8 +401,30 @@ class Window(QtWidgets.QMainWindow):
         self.results.refresh_runs()
         self.statusBar().showMessage(f"Opened {p}", 5000)
 
-    def save_file(self):
+    def undo(self):
+        """One step back: first in what is being typed, then in the model file."""
+        line = QtWidgets.QApplication.focusWidget()
+        if isinstance(line, QtWidgets.QLineEdit) and line.isUndoAvailable():
+            return line.undo()
+        if isinstance(line, LongEdit) and line.document().isModified():
+            return line.undo()
+        self.document.undo_stack.undo()
+
+    def redo(self):
+        line = QtWidgets.QApplication.focusWidget()
+        if isinstance(line, QtWidgets.QLineEdit) and (line.isRedoAvailable() or line.isModified()):
+            return line.redo()
+        if isinstance(line, LongEdit) and line.document().isRedoAvailable():
+            return line.redo()
+        self.document.undo_stack.redo()
+
+    def _flush(self):
+        """What is still being typed belongs to the model."""
+        self.form.flush()
         self.text.flush()
+
+    def save_file(self):
+        self._flush()
         if self.document.path is None:
             return self.save_as()
         try:
@@ -411,7 +436,7 @@ class Window(QtWidgets.QMainWindow):
         return True
 
     def save_as(self):
-        self.text.flush()
+        self._flush()
         start = str(Path(self._folder()) / getattr(self, "_suggested", "model.yaml"))
         f, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save the model as", start, FILES)
         if not f:
@@ -430,6 +455,7 @@ class Window(QtWidgets.QMainWindow):
         return QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.DocumentsLocation)
 
     def _may_leave(self):
+        self._flush()
         if not self.document.dirty or not self.isVisible():
             return True
         B = QtWidgets.QMessageBox.StandardButton
@@ -439,23 +465,30 @@ class Window(QtWidgets.QMainWindow):
 
     # ---- checking and running
     def check(self):
-        self.text.flush()
+        self._flush()
         self.document.validate_now()
         errors, warnings = self.problems.counts()
         self.dock.show_tab("problems")
         self.dock.add_command(command_text(["check", str(self.document.path or "model.yaml")]))
-        if errors or warnings:
+        refused = self.form.refused()
+        if refused:
+            self.statusBar().showMessage(refused, 8000)
+        elif errors or warnings:
             self.statusBar().showMessage(f"{errors} to fix, {warnings} to look at. They are listed under Problems.", 8000)
         else:
             self.statusBar().showMessage("Nothing to fix. The model is ready to run.", 8000)
-        return not errors
+        return not errors and not refused
 
     def _ready(self):
         """Save before a run, since the run reads the file. False when there is something to fix first."""
         if self.runner.running():
             self.statusBar().showMessage("A run is going on. Stop it first or wait for it.", 5000)
             return False
-        self.text.flush()
+        self._flush()
+        refused = self.form.refused()
+        if refused:                                             # else it runs with another number than the one that stands there
+            self.statusBar().showMessage(refused, 8000)
+            return False
         self.document.validate_now()
         if self.problems.counts()[0]:
             self.dock.show_tab("problems")
@@ -508,7 +541,8 @@ class Window(QtWidgets.QMainWindow):
         if folder and status in ("done", "stopped"):
             self.result_folder = folder
             self.results.show_run(folder)
-            self.show_workspace(1)
+            if not self.form.typing():                          # else half a number goes into the file, and the rest elsewhere
+                self.show_workspace(1)
         if study and status == "done":
             self.dock.show_tab("log")
         runs = f"{self._kept} runs are" if self._kept > 1 else "The run is"

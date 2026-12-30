@@ -49,7 +49,8 @@ class Beam(Physics):
               "coordinates across the beam, e.g. 2*P/(pi*w0^2)*exp(-2*(x/w0)^2) for a Gaussian of power P and "
               "1/e^2 radius w0"),
         Param("direction", "Direction of travel", None, "", "[ex, ey, ez]; any length. May depend on position "
-              "for light spreading from a point outside the model, as long as I0 spreads with it", kind="vector"),
+              "for light spreading from a point outside the model, as long as I0 spreads with it", kind="vector",
+              measure="any"),
         Param("absorption", "Absorption coefficient", "mat.mu_a", "1/m",
               "base e: 1/(penetration depth). With a dye of molar absorptivity eps (base 10): log(10)*eps*c"),
         Param("scattering", "Scattering loss coefficient", "0", "1/m",

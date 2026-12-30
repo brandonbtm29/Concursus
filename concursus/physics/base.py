@@ -41,7 +41,8 @@ class Param:
     unit of the value, ``help`` one line on what it means. ``kind`` says how the value is written and
     which editor it gets; the allowed values are the keys of ``PARAM_KINDS``: expr, vector, choice, flag,
     text, int, name, names, species, long and table. ``choices`` lists the values of a choice.
-    ``optional`` marks a setting that may stay blank."""
+    ``optional`` marks a setting that may stay blank. ``measure`` is 'any' for a setting whose unit follows from what
+    the user solves for, which cannot be checked, and 'difference' for a difference between two temperatures."""
     name: str
     label: str
     default: object = "0"
@@ -50,6 +51,7 @@ class Param:
     kind: str = "expr"
     choices: tuple = ()
     optional: bool = False
+    measure: str = ""
 
 
 @dataclass

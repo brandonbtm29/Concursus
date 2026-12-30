@@ -54,18 +54,29 @@ def _words(v):
     return ", ".join(str(x) for x in v) if isinstance(v, (list, tuple)) else "" if v is None else str(v)
 
 
+def _at(value, path):
+    """What stands at a path of the model, or None."""
+    for k in path:
+        try:
+            value = value[k]
+        except (KeyError, IndexError, TypeError):
+            return None
+    return value
+
+
 class _Edit(QtGui.QUndoCommand):
     """One change of the whole text, kept as the text before and after."""
 
     def __init__(self, doc, old, new, label):
         super().__init__(label)
         self.doc, self.old, self.new = doc, old, new
+        self.before = doc.selection                             # what was selected before it
 
     def redo(self):
-        self.doc._show(self.new)
+        self.doc._step(self.new, None)
 
     def undo(self):
-        self.doc._show(self.old)
+        self.doc._step(self.old, self.before)
 
 
 class Document(QtCore.QObject):
@@ -234,6 +245,24 @@ class Document(QtCore.QObject):
             self.selection, self.last_edit = path, None
             self.selected.emit(path)
 
+    def _step(self, text, other):
+        """Show another text and keep the entry selected that was, by its content when a list got longer or shorter and by its
+        place among its neighbours when it has another name. When it is gone, select ``other`` or what is nearest."""
+        path, was = self.selection, self._good
+        self._show(text)
+        for k, key in enumerate(path):
+            a, b, entry = _at(was, path[:k]), _at(self._good, path[:k]), _at(was, path[:k + 1])
+            if isinstance(a, list) and isinstance(b, list) and len(a) != len(b) and entry is not None and entry in b:
+                to = key if key < len(b) and b[key] == entry else b.index(entry)
+                return self.select((*path[:k], to, *path[k + 1:]))
+            if isinstance(a, dict) and isinstance(b, dict) and len(a) == len(b) and key in a and key not in b:
+                name = list(b)[list(a).index(key)]
+                if name not in a:
+                    return self.select((*path[:k], name, *path[k + 1:]))
+        if self.spec is not None and _at(self._good, path) is None and self.node(path) is None:
+            other = path if other is None else other
+            self.select(other if self.node(other) is not None else self.nearest(other))
+
     def nearest(self, path):
         """Path of the deepest tree node that holds this path."""
         path, node = tuple(path), self.nodes()
@@ -279,16 +308,35 @@ class Document(QtCore.QObject):
         spec = self._good
         if self._names is None or self._names[0] is not spec:
             params = spec.get("parameters")
-            names, solved = [str(k) for k in params] if isinstance(params, dict) else [], []
+            names, solved, fields = [str(k) for k in params] if isinstance(params, dict) else [], [], {}
             try:
                 from ..model import Model
-                m = Model(spec)
+                m = Model(spec, check_units=False)
+                fields = {f.name: f.unit for f in m.fields.values()}
                 solved = list(m.derived_names())
                 names += [*m.geometry.params, *solved]
             except Exception:                                   # noqa: BLE001
                 names += self._geometry()[4]
-            self._names = (spec, list(dict.fromkeys(names)), solved)
+                fields = self._fields_alone(spec)
+            self._names = (spec, list(dict.fromkeys(names)), solved, fields)
         return self._names
+
+    @staticmethod
+    def _fields_alone(spec):
+        """{solved field: unit} of a model with a fault that keeps it from being built: each physics is tried by itself."""
+        from ..model import Model
+        from ..physics import PHYSICS
+        out = {}
+        for ps in spec.get("physics") if isinstance(spec.get("physics"), list) else []:
+            for shape in (spec.get("geometry"), None):
+                try:
+                    ps = {k: v for k, v in ps.items() if k == "type" or k in {p.name for p in PHYSICS[ps["type"]].params}}
+                    m = Model({"geometry": shape, "physics": [ps]}, check_units=False)
+                    out.update({f.name: f.unit for f in m.fields.values()})
+                    break
+                except Exception:                               # noqa: BLE001
+                    continue
+        return out
 
     def names(self):
         """Names usable in expressions: parameters, dimensions of the shape, solved fields and derived quantities."""
@@ -298,6 +346,10 @@ class Document(QtCore.QObject):
         """Solved fields first, then derived quantities: what an output or a view can show. [] while the model
         cannot be built."""
         return list(self._known()[2])
+
+    def field_unit(self, name):
+        """The SI unit of a solved field, '' for a plain number and None where it can be anything or is not known."""
+        return self._known()[3].get(name)
 
     # ---- the tree
     def nodes(self):

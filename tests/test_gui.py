@@ -5,7 +5,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PySide6 import QtCore, QtWidgets
+    from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 except Exception:                                               # noqa: BLE001
     pytest.skip("PySide6 is not usable here", allow_module_level=True)
 
@@ -66,6 +66,155 @@ def test_a_form_edit_reaches_the_file_and_undo_takes_it_back(app, tmp_path):
     assert "3[mm]" in w.editor.toPlainText()
     w.document.undo_stack.undo()
     assert w.document.text == before
+    w.document.undo_stack.setClean()
+    w.close()
+
+
+def typed_in(w, app, path, name, text, cell=None):
+    """Type in a field, or in a cell of a table, and leave it there. Returns the line."""
+    from concursus.gui import forms
+    w.document.select(path)
+    w.activateWindow()
+    wait(app, lambda: True)
+    if cell is None:
+        line = w.form.page.findChild(forms.ExprEdit, f"field:{name}")
+    else:
+        t = w.form.page.findChild(forms.NameTable, f"table:{name}")
+        t.table.setFocus()
+        t.table.setCurrentCell(*cell)
+        t.table.editItem(t.table.item(*cell))
+        wait(app, lambda: True)
+        line = t._editor()
+    line.setFocus()
+    line.selectAll()
+    QtTest.QTest.keyClicks(line, text)
+    return line
+
+
+def test_saving_takes_the_number_that_is_still_being_typed(app, tmp_path):
+    """Ctrl+S and Ctrl+R used the old number, and the window said Saved while the new one stood in the field."""
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new('''parameters: {W_plate: "40[mm]"}
+geometry: {template: rectangle, params: {W: W_plate, H: "10[mm]"}}
+materials: {all: water}
+physics:
+- {type: heat, boundaries: {left: {type: temperature, T: 300}, right: {type: temperature, T: 310}}}
+''')
+    w.document.save(tmp_path / "typed.yaml")
+    w.show()
+    line = typed_in(w, app, ("geometry",), "H", "12")
+    assert w.save_file() and "12[mm]" in w.document.path.read_text()
+    assert QtWidgets.QApplication.focusWidget() is line and line.text() == "12"         # typing can go on
+    typed_in(w, app, ("parameters",), "parameters", "55", (0, 1))
+    assert w.save_file() and "55[mm]" in w.document.path.read_text() and not w.document.dirty
+    typed_in(w, app, ("parameters",), "parameters", "56", (0, 1))
+    assert w.check() and w.document.get(("parameters", "W_plate")) == "56[mm]"
+    w.document.undo_stack.setClean()
+    w.close()
+
+
+PLATE = '''parameters: {W_plate: "40[mm]"}
+order: 2
+notes: first
+geometry: {template: rectangle, params: {W: W_plate, H: "10[mm]"}}
+mesh: {h: "5[mm]"}
+materials: {all: water}
+physics:
+- {type: heat, boundaries: {left: {type: temperature, T: 300}, right: {type: temperature, T: 310}}}
+'''
+
+
+def test_a_run_that_ends_leaves_a_number_being_typed_alone(app, tmp_path):
+    """The window went to the results, half the number went into the file and the rest into another field."""
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new(PLATE)
+    w.document.save(tmp_path / "plate.yaml")
+    w.show()
+    ended = []
+    w.runner.finished.connect(lambda status, folder: ended.append((status, folder)))
+    assert w.run()
+    line = typed_in(w, app, ("geometry",), "H", "7")
+    assert wait(app, lambda: bool(ended)), w.log.toPlainText()
+    assert ended[0][0] == "done" and w.pages.currentIndex() == 0
+    assert QtWidgets.QApplication.focusWidget() is line and line.text() == "7" and w.document.get(("geometry", "params", "H")) == "10[mm]"
+    line.undo()
+    w.close()
+
+
+def test_no_run_while_a_refused_number_stands_in_the_form(app, tmp_path):
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new(PLATE)
+    w.document.save(tmp_path / "plate.yaml")
+    w.show()
+    line = typed_in(w, app, (), "order", "2.5")
+    assert not w.run() and not w.check() and "Element order: Type a whole number." in w.statusBar().currentMessage()
+    line.selectAll()
+    QtTest.QTest.keyClicks(line, "1")
+    assert w.check() and w.document.get(("order",)) == 1
+    w.document.undo_stack.setClean()
+    w.close()
+
+
+def test_closing_asks_about_a_number_being_typed(app, tmp_path, monkeypatch):
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new(PLATE)
+    w.document.save(tmp_path / "plate.yaml")
+    w.show()
+    asked = []
+    box = QtWidgets.QMessageBox
+    for name in ("question", "warning"):
+        monkeypatch.setattr(box, name, lambda *a, **k: asked.append(a) or box.StandardButton.Cancel)
+    typed_in(w, app, ("geometry",), "H", "W_plate/4")
+    assert not w.close() and len(asked) == 1 and w.document.get(("geometry", "params", "H")) == "W_plate/4"
+    w.document.undo_stack.setClean()
+    assert w.close()
+
+
+def test_undo_in_the_menu_goes_through_the_notes(app):
+    from concursus.gui.app import Window
+    from concursus.gui.forms import LongEdit
+    w = Window()
+    w.document.new(PLATE)
+    w.document.set(("mesh", "h"), "3[mm]")
+    w.show()
+    w.document.select(())
+    w.activateWindow()
+    wait(app, lambda: True)
+    notes = w.form.page.findChild(LongEdit)
+    notes.setFocus()
+    notes.moveCursor(QtGui.QTextCursor.MoveOperation.End)
+    QtTest.QTest.keyClicks(notes, " abc")
+    w.a_undo.trigger()
+    assert notes.toPlainText() == "first" and w.document.get(("mesh", "h")) == "3[mm]"
+    w.redo()                                                    # the entry in the menu is grey, as the file has no step to go
+    assert notes.toPlainText() == "first abc"
+    w._flush()
+    assert w.document.get(("notes",)) == "first abc"
+    w.document.undo_stack.setClean()
+    w.close()
+
+
+def test_undo_in_the_menu_goes_through_the_open_cell(app):
+    """In the menu bar of a Mac, where the line that is typed in keeps the focus."""
+    from concursus.gui.app import Window
+    w = Window()
+    w.document.new("parameters: {a: '40[mm]'}\n")
+    w.document.set(("parameters", "a"), "50[mm]")
+    w.show()
+    line = typed_in(w, app, ("parameters",), "parameters", "6", (0, 1))
+    w.a_redo.trigger()
+    assert line.text() == "6"
+    w.a_undo.trigger()
+    assert line.text() == "50" and w.document.get(("parameters", "a")) == "50[mm]"
+    w.a_undo.trigger()
+    wait(app, lambda: True)
+    assert w.document.get(("parameters", "a")) == "40[mm]"
+    keys = QtGui.QKeySequence.keyBindings(QtGui.QKeySequence.StandardKey.Redo)
+    assert w.a_redo.shortcuts() == keys and w.a_undo.text().startswith("Undo")
     w.document.undo_stack.setClean()
     w.close()
 

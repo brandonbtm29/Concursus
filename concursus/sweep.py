@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .dimensions import refuse_sweep
 from .expr import ExprError
 from .model import Model, with_values
 from .solver import Cancelled, SolveError, solve
@@ -93,6 +94,7 @@ def sweep(spec, params: dict, folder=None, log=None, stop=None, plots=(), keep_r
     sweep. When ``stop()`` turns true the run in hand is closed as stopped and the sweep ends there."""
     from . import campaign as C
     combos = combinations(params, combine)
+    refuse_sweep(spec, params)
     rows, n, last = [], len(combos), [0.0]
     folder = Path(folder) if folder else None
     if folder:

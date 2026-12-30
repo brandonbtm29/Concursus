@@ -32,8 +32,22 @@ part left at its defaults. Red and orange dots have a problem or a warning. Righ
 parameter, a material, a physics module, a boundary condition, a study step, an output, a view or a sweep.
 
 **The form** in the middle shows the settings of whatever is selected in the tree. Every field takes a number, a formula or
-a parameter name, and the unit beside it is the one a plain number is read in. A change goes into the file at once and is one
-step of Undo.
+a parameter name. A change goes into the file at once and is one step of Undo. Save, Check and Run also take a number that
+is still being typed. A run does not start while a field holds something it can't use, such as 2.5 for the element
+order. Rest the mouse on a field whose text is cut off to read all of it.
+
+**Units** stand beside the number. A new field starts in SI units. There are two ways to use another one:
+
+- Click the unit and pick one from the list. The number stays as it is, so 25 m becomes 25 mm. To change the unit and keep the
+  size, take the unit under "Convert, same size", which turns 0.025 m into 25 mm. The list shows the number you will get.
+- Type it after the number: `25 mm`, `80 °C` or `5 W/cm^2`. This also works for units that are not in the list.
+  After a list or a range one unit counts for all values, as in `20, 30, 40 mm`.
+
+![A field with the list of its units open](images/window-units.png)
+
+The unit is written into the model file with the number, as in `25[mm]`. A plain number in the file is in SI units. A unit that does
+not fit, such as `25 kg` for a length, is marked in red under the field and the model does not run. See
+[which units fit](expressions.md#a-unit-has-to-fit). A formula is worked out in SI units, so the unit beside it is grey. Write units inside the formula, as in `2*W + 3[mm]`.
 
 **The shape** is on the right. The buttons beside it zoom in and out, bring the whole shape back into view (Fit), and turn or
 tilt a 3D model in steps of 15 degrees. Hold a button down to go on. The mouse does the same: drag to turn, use the wheel to zoom,

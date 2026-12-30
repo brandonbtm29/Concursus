@@ -5,10 +5,10 @@ class PDE(Physics):
     type = "pde"
     label = "General equation"
     equation = "da df/dt + b.grad f = div(D grad f) + S"
-    params = [Param("field", "Field name", "f", kind="text"), Param("D", "Diffusion coefficient", "1"),
-              Param("da", "Storage coefficient", "1"), Param("S", "Source", "0"),
-              Param("b", "Convection", "none", kind="vector")]
-    bcs = [BC("value", "Value", [Param("f", "Value", "0")]), BC("flux", "Flux in", [Param("g", "Inward flux", "0")]),
+    params = [Param("field", "Field name", "f", kind="text"), Param("D", "Diffusion coefficient", "1", measure="any"),
+              Param("da", "Storage coefficient", "1", measure="any"), Param("S", "Source", "0", measure="any"),
+              Param("b", "Convection", "none", kind="vector", measure="any")]
+    bcs = [BC("value", "Value", [Param("f", "Value", "0", measure="any")]), BC("flux", "Flux in", [Param("g", "Inward flux", "0", measure="any")]),
            BC("none", "No flux")]
     verified_by = ("frank_kamenetskii", "pde_transient_convection")
 
@@ -17,7 +17,7 @@ class PDE(Physics):
         self.f = str(self.get("field"))
 
     def fields(self):
-        return [FieldSpec(self.f, self.domains, self.field_order(), self.f, self, self.f)]
+        return [FieldSpec(self.f, self.domains, self.field_order(), self.f, self, self.f, unit=None)]
 
     def residual(self, ctx):
         b = self.get("b", ctx)
@@ -37,7 +37,7 @@ class State(Physics):
     label = "Local rate equation"
     equation = "ds/dt = rate at every point (cure, conversion, damage)"
     params = [Param("field", "Variable name", "alpha_c", kind="text"),
-              Param("rate", "Rate", "0", "1/s", "e.g. (k1 + k2*alpha_c^0.5)*(1-alpha_c)^1.5"),]
+              Param("rate", "Rate", "0", "1/s", "e.g. (k1 + k2*alpha_c^0.5)*(1-alpha_c)^1.5", measure="any")]
     bcs = []
     verified_by = ("adiabatic_cure",)
 
@@ -46,10 +46,10 @@ class State(Physics):
         self.f = str(self.get("field"))
 
     def fields(self):
-        return [FieldSpec(self.f, self.domains, self.field_order(), self.f, self, self.f)]
+        return [FieldSpec(self.f, self.domains, self.field_order(), self.f, self, self.f, unit=None)]
 
     def residual(self, ctx):
         return add(ctx.dt(self.f), mul(-1.0, self.ev(ctx, "rate"))) * ctx.test(self.f)
 
     def derived(self):
-        return {f"rate_{self.f}": (f"Rate of {self.f} (1/s)", lambda ctx: self.ev(ctx, "rate"))}
+        return {f"rate_{self.f}": (f"Rate of {self.f}, per second", lambda ctx: self.ev(ctx, "rate"))}

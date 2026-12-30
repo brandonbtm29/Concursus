@@ -173,15 +173,17 @@ def model_file():
 
 
 def expressions():
-    from concursus import expr
-    kinds = {}
-    for u, f in expr._UNITS.items():
-        kinds.setdefault(f, []).append(u)
+    from concursus import expr, units
+    one = [(u, f, *units.measure(d, u if u in units.BASE else "")[:2]) for u, (f, d) in units.UNITS.items()
+           if u not in units.OFFSET_UNITS]
     out = ["# Units, constants and functions\n", "What an expression may use. The chapter "
            "[Expressions and units](../expressions.md) has the rules and the traps.\n", "## Units\n",
            "Written in square brackets, also combined as in `[W/(m^2*K)]`.\n",
-           table(["Unit", "In SI units"], [[code(u), f"{f:.10g}"] for u, f in expr._UNITS.items()]),
-           "`degC` and `degF` work only straight after a plain number, as in `25[degC]`.\n", "## Constants\n",
+           table(["Unit", "Measures", "In SI units"], [[code(u), what, f"{f:.10g} {si}".strip()] for u, f, what, si in one]),
+           "`degC` and `degF` work only straight after a plain number, as in `25[degC]`.\n", "## Units offered in the window\n",
+           "The list beside a field holds these for its measure. Any other unit that fits can be typed.\n",
+           table(["Measure", "SI unit", "Other units"], [[what[what.index(" ") + 1:], code(si), ", ".join(map(code, other.split()))]
+                                                         for what, si, other in units.MEASURES]), "## Constants\n",
            table(["Name", "Value"], [[code(k), f"{v:.12g}"] for k, v in expr.CONSTANTS.items()]), "## Functions\n",
            table(["Function", "Arguments"], [[code("if" if k == "where" else k), str(n)] for k, n in expr.FUNCTIONS.items()]),
            "Besides these there are `pw(x, x0,y0, x1,y1, ...)` for a table of points joined by straight lines, `d(f, x)` for a "

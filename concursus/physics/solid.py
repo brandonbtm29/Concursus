@@ -53,7 +53,8 @@ class Solid(Physics):
               "ln aT = Ea/R (1/T - 1/Tr); custom: aT", kind="choice", choices=SHIFTS),
         Param("T_shift", "Shift: reference temperature Tr", "293.15", "K", "where the relaxation times apply", optional=True),
         Param("C1", "WLF: C1", "17.44", "", "this value goes with Tr at the glass transition", optional=True),
-        Param("C2", "WLF: C2", "51.6", "K", "this value goes with Tr at the glass transition", optional=True),
+        Param("C2", "WLF: C2", "51.6", "K", "this value goes with Tr at the glass transition", optional=True,
+              measure="difference"),
         Param("Ea", "Arrhenius: activation energy", "0", "J/mol", optional=True),
         Param("aT", "Custom: aT", "1", "", "multiplies every relaxation time, below 1 when hot", optional=True),
     ]

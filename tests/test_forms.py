@@ -132,8 +132,8 @@ def test_param_form_shows_defaults_units_and_help():
     assert f.editor("k").placeholderText() == "mat.k" and f.editor("k").text() == ""
     assert f.editor("Q").text() == "5" and not f.editor("stabilise").isChecked()
     assert "per axis" in f.editor("k").toolTip()
-    units = [w.text() for w in f.findChildren(QtWidgets.QLabel) if w.property("role") == "unit"]
-    assert "W/(m K)" in units and "kg/m3" in units
+    units = [w.text() for w in f.findChildren(forms.UnitButton)]
+    assert "W/(m·K) ▾" in units and "kg/m³ ▾" in units
     hints = [w.text() for w in f.findChildren(QtWidgets.QLabel) if w.property("role") == "hint" and not w.isHidden()]
     assert any("Q_joule" in h for h in hints)
     got = []
@@ -302,10 +302,10 @@ def test_parameters_table_edits_renames_adds_and_removes():
     doc, panel = opened("packed_column")
     doc.select(("parameters",))
     table = child(panel, forms.NameTable, "table:parameters")
-    assert table.names()[:2] == ["Q_flow", "c_feed"] and table.table.item(0, 2).text() == "2e-08"
-    assert not table.table.item(0, 2).flags() & Qt.ItemFlag.ItemIsEditable
+    assert table.names()[:2] == ["Q_flow", "c_feed"] and table.table.item(0, 3).text() == "2e-08 m³/s"
+    assert not table.table.item(0, 3).flags() & Qt.ItemFlag.ItemIsEditable
     table.table.item(0, 1).setText("2.4[mL/min]")
-    assert doc.get(("parameters", "Q_flow")) == "2.4[mL/min]" and table.table.item(0, 2).text() == "4e-08"
+    assert doc.get(("parameters", "Q_flow")) == "2.4[mL/min]" and table.table.item(0, 3).text() == "4e-08 m³/s"
     row = table.names().index("perm")
     table.table.item(row, 0).setText("kappa")                   # only the key changes: value, place and comment stay
     assert '  kappa: "dp^2*eps_bed^3/(150*(1-eps_bed)^2)"     # Kozeny-Carman' in doc.text.splitlines()
@@ -393,7 +393,7 @@ def test_species_table_writes_single_cells_and_renames():
     doc, panel = opened("t_mixer_reaction")
     doc.select(("physics", 1))
     table = form(panel, "settings").editor("species").table
-    table.table.item(0, 2).setText("-k1*A*B")
+    table.table.item(0, 3).setText("-k1*A*B")
     assert '      A: {D: 1.0e-9, R: "-k1*A*B"}' in doc.text.splitlines() and doc.undo_stack.count() == 1
     table.table.item(table.names().index("C"), 0).setText("P")
     assert '      P: {D: 1.0e-9, R: "k1*A*B"}' in doc.text.splitlines()
@@ -467,3 +467,17 @@ def test_a_file_that_cannot_be_read_shows_a_note_and_comes_back():
     assert any("cannot be read" in w.text() for w in panel.page.findChildren(QtWidgets.QLabel))
     doc.set_text(good)
     assert panel.kind == "mesh" and child(panel, QtWidgets.QPushButton, "button:add").text() == "Add to the model"
+
+
+def test_undo_of_a_new_name_goes_back_to_the_old_one():
+    """The form of the new name stayed, and the next edit in it added a second, broken entry."""
+    doc, panel = opened("heat_sink")
+    path = ("outputs", next(iter(doc.get(("outputs",)))))
+    before = doc.text
+    doc.select(path)
+    typed(form(panel, "name").editor("name"), "renamed")
+    assert doc.selection == ("outputs", "renamed") and doc.get(doc.selection)
+    doc.undo_stack.undo()
+    assert doc.text == before and doc.selection == path
+    doc.undo_stack.redo()
+    assert doc.selection == ("outputs", "renamed") and doc.get(doc.selection)

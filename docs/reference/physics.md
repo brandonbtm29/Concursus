@@ -696,7 +696,7 @@ Names that work in any expression, next to the solved fields. Shown for a 2D mod
 
 | Name | Meaning |
 |---|---|
-| `rate_alpha_c` | Rate of alpha_c (1/s) |
+| `rate_alpha_c` | Rate of alpha_c, per second |
 
 Checked by `adiabatic_cure`. See [verification cases](verification.md).
 

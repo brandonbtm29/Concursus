@@ -265,7 +265,7 @@ def cmd_new(a):
         raise ExprError(f"'{a.source}' is not an example or a geometry template (see 'concursus list examples')")
     text = yaml.safe_dump(spec, sort_keys=False, allow_unicode=True, width=110)
     if a.output:
-        Path(a.output).write_text(text)
+        Path(a.output).write_text(text, encoding="utf-8")
         print(f"wrote {a.output}")
     else:
         print(text)
@@ -302,13 +302,14 @@ def _where(q):
 
 def cmd_check(a):
     """Everything ``validate`` finds comes back as 'problems', also when the model cannot be built at all."""
+    from .model import read_text
     from .validate import validate, validate_text
     try:
         spec = _spec(a.model, _sets(a.set))
     except yaml.YAMLError as exc:
         if not a.json:
             raise
-        _json({"error": _message(exc), "problems": [_problem(q) for q in validate_text(Path(a.model).read_text())[1]]})
+        _json({"error": _message(exc), "problems": [_problem(q) for q in validate_text(read_text(a.model))[1]]})
         return 2
     problems = [_problem(q) for q in validate(spec)]
     try:

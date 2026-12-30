@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from . import linear
+from . import dimensions, linear
 from .expr import ExprError, numeric
 from .geometry import build_geometry, generate_mesh
 from .materials import lookup
@@ -26,9 +26,13 @@ TOP_KEYS = {"name", "notes", "geometry", "mesh", "parameters", "materials", "phy
             "thickness", "order", "backend", "plots", "sweeps", "solver"}
 
 
+SOLVED = TOP_KEYS - {"plots", "sweeps"}         # the sections that decide the answer of a run
+
+
 class Model:
-    def __init__(self, spec: dict, geometry=None):
-        """``geometry`` may hand in the shape already built from this spec, to save building it again."""
+    def __init__(self, spec: dict, geometry=None, check_units=True):
+        """``geometry`` may hand in the shape already built from this spec, to save building it again. A unit that
+        cannot fit its setting is refused before anything is built, unless ``check_units`` is off."""
         spec = copy.deepcopy(spec)
         extra = set(spec) - TOP_KEYS
         if extra:
@@ -43,6 +47,8 @@ class Model:
         self.order = int(spec.get("order", 2))
         linear.settings(spec.get("solver"))         # checked here so that `concursus check` reports mistakes
         self.T_ref = spec.get("T_ref", 293.15)
+        if check_units:
+            dimensions.refuse(spec, under=("geometry",))        # 25[kg] for a width would be a shape of 25 m
         with KERNEL:
             self.geometry = geometry or build_geometry(spec.get("geometry") or {"template": "rectangle"}, self.parameters)
         self.dim, self.axisymmetric = self.geometry.dim, self.geometry.axisymmetric
@@ -81,6 +87,8 @@ class Model:
                     raise ExprError(f"'{f.name}' is both a parameter and a solved field")
                 self.fields[f.name] = f
                 self.fields_declared.add(f.name)
+        if check_units:
+            dimensions.refuse(spec, self, SOLVED)
 
     # ---- files
     @classmethod
@@ -88,7 +96,7 @@ class Model:
         return cls(load_spec(path))
 
     def save(self, path):
-        Path(path).write_text(yaml.safe_dump(self.spec, sort_keys=False, allow_unicode=True))
+        Path(path).write_text(yaml.safe_dump(self.spec, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
     @property
     def table(self):
@@ -254,9 +262,17 @@ class Model:
         return out
 
 
+def read_text(path) -> str:
+    """The text of a model file. It is UTF-8 on every system; a file from an older version on Windows may not be."""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return Path(path).read_text()
+
+
 def load_spec(path) -> dict:
     from .yamlio import load as _yload
-    spec = _yload(Path(path).read_text())
+    spec = _yload(read_text(path))
     if not isinstance(spec, dict):
         raise ExprError(f"{path} is not a model file")
     return spec
